@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Network Incidents Lab</title>
+  <link rel="stylesheet" href="vendor/xterm.css">
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="firewall.css">
+</head>
+<body>
+  <header>
+    <div class="brand" title="Network Incidents Lab">Network Incidents<span> Lab</span></div>
+    <select id="labSelect" aria-label="Lab"></select>
+    <button id="deployBtn" class="primary">Deploy</button>
+    <button id="destroyBtn">Destroy</button>
+    <span id="jobStatus" class="muted"></span>
+    <button id="editLabBtn" class="not-building">Edit a copy</button>
+    <button id="newLabBtn" class="not-building">＋ New lab</button>
+    <button id="exportBtn" class="not-building" title="Download this lab's files as a .zip, to share or keep">⬇ Download</button>
+    <button id="importBtn" class="not-building" title="Import a lab: paste a Network Incidents lab link from GitHub, or pick a .zip / .clab.yml">⬆ Import</button>
+    <input id="importFile" type="file" accept=".zip,.yml,.yaml" hidden>
+    <div class="spacer"></div>
+    <span id="demoBadge" class="badge" hidden>DEMO</span>
+    <button id="welcomeBtn" class="not-building" title="What this app is, your first 10 minutes, and the labs in order">? Start here</button>
+  </header>
+
+  <main>
+    <section id="canvasWrap">
+      <svg id="topo" viewBox="0 0 900 560" preserveAspectRatio="xMidYMid meet"></svg>
+      <div id="simBar">
+        <button id="captureBtn">● Capture</button>
+        <button id="pauseBtn" disabled>Pause</button>
+        <button id="stepBtn" disabled>Step ▸</button>
+        <span id="queueCount" class="muted"></span>
+        <label class="muted">Speed <input id="speed" type="range" min="0.25" max="3" step="0.25" value="1"></label>
+      </div>
+      <div id="recBar" hidden></div>
+      <div id="discBanner" class="disc-banner" role="alert" hidden></div>
+      <div id="builderBar" class="building-only">
+        <button id="bAddRouter">＋ Router</button>
+        <button id="bAddSwitch">＋ Switch</button>
+        <button id="bAddHost">＋ Host</button>
+        <button id="bAddFirewall" title="A stateful firewall: zones, rules, NAT">＋ Firewall</button>
+        <button id="bAddInternet" title="The real internet, through this PC (one per lab is plenty)">＋ Internet</button>
+        <button id="bConnect">🔗 Connect</button>
+        <button id="bDeleteSel" title="Delete the selected device or cable (Delete key)">🗑</button>
+      </div>
+      <div id="pktPanel" class="pk-panel" hidden></div>
+      <div class="hint muted">Click a node for its console · Right-click a device to capture just it (or a firewall's panel), or a cable to unplug it or slow it down · Click a packet for its headers</div>
+      <div id="viewOpts" class="muted">
+        <label class="not-building" title="Show the addresses each device starts with"><input id="showIps" type="checkbox" checked> IPs</label>
+        <label title="How devices are drawn on the canvas">Devices
+          <select id="nodeLook" aria-label="How devices are drawn">
+            <option value="icons">Icons</option>
+            <option value="shapes">Simple shapes</option>
+          </select></label>
+      </div>
+      <div id="ctxMenu" role="menu" hidden></div>
+    </section>
+
+    <aside>
+      <div class="panel building-only" id="builderPanel">
+        <h2 id="builderHead">New lab</h2>
+        <label class="field">Name <input id="bTitle" maxlength="60" placeholder="My lab"></label>
+        <label class="field">Routing
+          <select id="bRouting">
+            <option value="ospf">OSPF, ready to go</option>
+            <option value="addresses">Addresses only: I'll set up routing</option>
+            <option value="blank">Blank routers: I'll do it all</option>
+          </select>
+        </label>
+        <p id="bRoutingHelp" class="muted small"></p>
+        <details id="bHowto" class="howto-box" open><summary class="small">How to build</summary>
+        <ul class="howto small">
+          <li><b>＋ Router</b> / <b>＋ Switch</b> / <b>＋ Host</b> adds a device. Drag to move it.</li>
+          <li>A host has one cable. To put several hosts (and routers) on one network, connect them all to a switch.</li>
+          <li><b>＋ Firewall</b> routes like a router and filters: its cable toward the Internet is the <i>outside</i> zone, the others <i>inside</i> (click a cable to change it, or make one a <i>dmz</i>). <b>＋ Internet</b> is the real internet through this PC: cable it to a router or firewall, one cable per site (offices reach each other's 100.64 addresses through it, like the real internet). Click a firewall to join it to another office's firewall with a <b>site-to-site VPN</b> (both cabled to the same Internet device).</li>
+          <li><b>VLANs:</b> click a cable to a switch to put that port in a VLAN, or make a router's port a trunk to route between VLANs. Click a trunk to choose which VLANs it carries.</li>
+          <li><b>🔗 Connect</b>, then drag from one device to another to add a cable (or Shift-drag any time).</li>
+          <li>Click a device or cable, then <b>Delete</b> to remove it. Double-click a device to rename it.</li>
+          <li>Click a router to pick its console: FRR, or the <b>Classic CLI</b> (<code>enable</code>, <code>GigabitEthernet0/0</code>, dotted masks).</li>
+          <li>Click a host to give it a fixed address or let it ask for one by <b>DHCP</b> (the router on its network gives it out), and a Linux or <b>PC</b> console (<code>ipconfig</code>, <code>tracert</code> …).</li>
+          <li>Interfaces and IP addresses are filled in for you when you save.</li>
+        </ul></details>
+        <label class="field inline">VLAN for new switch cables
+          <input id="bVlanNew" type="number" min="1" max="4094" value="1"></label>
+        <div id="bCable" class="cable-box small" hidden></div>
+        <ul id="bWarn" class="warn small" hidden></ul>
+        <p id="bCount" class="muted small"></p>
+        <p id="bMsg" class="small"></p>
+        <div class="inc-actions">
+          <button id="bSave" class="primary">Save lab</button>
+          <button id="bCancel">Cancel</button>
+          <button id="bDelete" class="danger" hidden>Delete lab</button>
+        </div>
+      </div>
+      <div class="panel" id="labPanel">
+        <h2 id="labTitle">—</h2>
+        <p id="labDesc" class="muted"></p>
+        <ol id="labObjectives"></ol>
+        <p id="labNote" class="lab-note" hidden></p>
+        <p id="labExam" class="lab-exam small" hidden title="CompTIA Network+ exam objectives this lab practices. Not affiliated with or endorsed by CompTIA."></p>
+      </div>
+      <div class="panel" id="incidentPanel">
+        <h3>Incidents</h3>
+        <div id="incidentBody" class="muted">No incidents for this lab.</div>
+      </div>
+      <div class="panel">
+        <h3>Protocols</h3>
+        <div id="filters"></div>
+      </div>
+      <div class="panel grow">
+        <h3>Packets <span id="capScope"></span> <button id="clearLog" class="link">clear</button></h3>
+        <ul id="packetLog"></ul>
+      </div>
+      <details class="panel">
+        <summary>Job log</summary>
+        <pre id="jobLog"></pre>
+      </details>
+    </aside>
+  </main>
+
+  <dialog id="importSrcDlg">
+    <form id="importSrcForm">
+      <h2>Import a lab</h2>
+      <p class="small">Paste the link to a lab on GitHub
+        (<a href="https://github.com/NetworkIncidents/labs" target="_blank" rel="noopener">Network Incidents' labs</a>:
+        open one, then copy the address bar):</p>
+      <div class="link-row"><input id="importLink" type="url" placeholder="https://github.com/NetworkIncidents/labs/tree/main/001-…" autocomplete="off">
+        <button id="importLinkGo" class="primary" type="submit">Get it</button></div>
+      <p id="importSrcMsg" class="small" hidden></p>
+      <p class="small muted">Or import a file: a lab <code>.zip</code> (from ⬇ Download) or a containerlab <code>.clab.yml</code>.</p>
+      <div class="inc-actions">
+        <button id="importPickFile" type="button">Choose a file…</button>
+        <button id="importSrcCancel" type="button">Cancel</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="importDlg">
+    <form method="dialog" id="importForm">
+      <h2>Import lab</h2>
+      <div id="importBody"></div>
+      <div class="inc-actions">
+        <button id="importGo" class="primary" value="go">Import</button>
+        <button value="cancel" formnovalidate>Cancel</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="welcomeDlg" aria-labelledby="welcomeHead">
+    <form method="dialog">
+      <div class="wl-head"><h2 id="welcomeHead">Welcome to Network Incidents<span> Lab</span></h2>
+        <button value="close" class="link wl-x" title="Close (Start here, top right, brings this back)">×</button></div>
+      <div id="welcomeBody"></div>
+    </form>
+  </dialog>
+
+  <section id="consoles">
+    <div id="tabs"></div>
+    <div id="panes"><div class="empty muted">No consoles open</div></div>
+  </section>
+
+  <script src="vendor/xterm.js"></script>
+  <script src="vendor/addon-fit.js"></script>
+  <script src="app.js"></script>
+  <script src="builder.js"></script>
+  <script src="labio.js"></script>
+  <script src="firewall.js"></script>
+  <script src="welcome.js"></script>
+</body>
+</html>

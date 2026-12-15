@@ -1,0 +1,128 @@
+# Unprivileged sweep lab: one of everything netincidentlab labs might need, all
+# running with privileged: false, the way netincidentlab's own labs do.
+# Run by tests/unprivileged/sweep.py.
+#
+#   L2:   h1 - s1 ===== s2 - h5 (VLAN 20, same subnet as h1: must NOT reach)
+#              \\      //
+#               \\ s3 //        three managed switches in a loop (STP), trunks
+#                  |
+#                  h2           h1, h2 in VLAN 10
+#         h3 - s4 - h4          dumb switch
+#
+#   L3:   h6 - r1 ==BGP== r2 --static-- r3 - h7
+#
+#   Edge: h8 - fw ---- isp ==eth0==> Docker's network ==> the internet
+#           netincidentlab     netincidentlab Internet device
+#           firewall      (NAT, DNS, blocks private ranges)
+name: unpriv-sweep
+
+topology:
+  defaults:
+    kind: linux
+    privileged: false
+    cap-add: [NET_ADMIN]
+  kinds:
+    linux:
+      image: netincidentlab/frr-router:10.1.0
+
+  nodes:
+    # ---------- L2 ----------
+    s1: &switch
+      network-mode: none
+      env: { NETINCIDENTLAB_ROLE: switch }
+      binds: [configs/s1.conf:/etc/netincidentlab/switch.conf:ro]
+      exec: [switch boot /etc/netincidentlab/switch.conf]
+    s2:
+      <<: *switch
+      binds: [configs/s2.conf:/etc/netincidentlab/switch.conf:ro]
+    s3:
+      <<: *switch
+      binds: [configs/s3.conf:/etc/netincidentlab/switch.conf:ro]
+    s4:
+      <<: *switch
+      binds: [configs/s4.conf:/etc/netincidentlab/switch.conf:ro]
+      exec: [switch boot /etc/netincidentlab/switch.conf --dumb]
+    h1: &host
+      image: ghcr.io/hellt/network-multitool
+      network-mode: none
+      exec: [ip addr add 10.10.0.1/24 dev eth1]
+    h2:
+      <<: *host
+      exec: [ip addr add 10.10.0.2/24 dev eth1]
+    h5:
+      <<: *host
+      exec: [ip addr add 10.10.0.5/24 dev eth1]
+    h3:
+      <<: *host
+      exec: [ip addr add 10.20.0.3/24 dev eth1]
+    h4:
+      <<: *host
+      exec: [ip addr add 10.20.0.4/24 dev eth1]
+
+    # ---------- L3: BGP and static routes ----------
+    r1: &router
+      network-mode: none
+      cap-add: [NET_ADMIN, SYS_ADMIN]
+      sysctls: { net.ipv4.ip_forward: "1", net.ipv6.conf.all.forwarding: "1" }
+      binds: [configs/r1.conf:/etc/frr/frr.conf:ro]
+    r2:
+      <<: *router
+      binds: [configs/r2.conf:/etc/frr/frr.conf:ro]
+    r3:
+      <<: *router
+      binds: [configs/r3.conf:/etc/frr/frr.conf:ro]
+    h6:
+      <<: *host
+      exec:
+        - ip addr add 10.6.0.10/24 dev eth1
+        - ip route add default via 10.6.0.1
+    h7:
+      <<: *host
+      exec:
+        - ip addr add 10.7.0.10/24 dev eth1
+        - ip route add default via 10.7.0.1
+
+    # ---------- edge: firewall + internet (netincidentlab's own roles) ----------
+    h8:
+      <<: *host
+      exec:
+        - ip addr add 10.8.0.10/24 dev eth1
+        - ip route add default via 10.8.0.1
+        - sh -c "echo nameserver 100.64.0.1 > /etc/resolv.conf"
+        - nginx   # a web server to reach (containerlab replaces the image's own command)
+    fw:
+      # netincidentlab firewall: FRR routes, the firewall CLI filters (zones, rules, NAT)
+      network-mode: none
+      cap-add: [NET_ADMIN, SYS_ADMIN]
+      sysctls: { net.ipv4.ip_forward: "1", net.ipv6.conf.all.forwarding: "1" }
+      env: { NETINCIDENTLAB_ROLE: firewall }
+      binds:
+        - configs/fw.conf:/etc/frr/frr.conf:ro
+        - configs/fw-firewall.conf:/etc/netincidentlab/firewall.conf:ro
+      exec: [firewall boot /etc/netincidentlab/firewall.conf]
+    isp:
+      # netincidentlab Internet device: keeps Docker's network (eth0), NATs the lab
+      # out, blocks private addresses, answers DNS. The route back to h8 is
+      # only here so "outside → inside" tests the firewall, not routing.
+      env: { NETINCIDENTLAB_ROLE: internet }
+      sysctls: { net.ipv4.ip_forward: "1" }
+      exec:
+        - ip addr add 100.64.0.1/30 dev eth1
+        - ip route add 10.8.0.0/24 via 100.64.0.2
+
+  links:
+    - endpoints: ["s1:eth1", "s2:eth1"]
+    - endpoints: ["s2:eth2", "s3:eth1"]
+    - endpoints: ["s3:eth2", "s1:eth2"]
+    - endpoints: ["h1:eth1", "s1:eth3"]
+    - endpoints: ["h5:eth1", "s2:eth3"]
+    - endpoints: ["h2:eth1", "s3:eth3"]
+    - endpoints: ["h3:eth1", "s4:eth1"]
+    - endpoints: ["h4:eth1", "s4:eth2"]
+    - endpoints: ["h6:eth1", "r1:eth2"]
+    - endpoints: ["r1:eth1", "r2:eth1"]
+    - endpoints: ["r2:eth2", "r3:eth1"]
+      mtu: 1500   # containerlab links default to 9500; this one is real-world size
+    - endpoints: ["r3:eth2", "h7:eth1"]
+    - endpoints: ["h8:eth1", "fw:eth1"]
+    - endpoints: ["fw:eth2", "isp:eth1"]

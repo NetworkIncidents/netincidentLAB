@@ -1,0 +1,8 @@
+#!/bin/sh
+# `ping` for the router console (learning shell only): vtysh's `ping HOST`
+# runs `ping` from PATH, and plain Linux ping never stops on its own.
+# Like IOS, send 5 and stop. Anything with options goes through untouched.
+if [ $# -eq 1 ]; then
+  exec /bin/ping -c 5 -W 2 "$1"
+fi
+exec /bin/ping "$@"

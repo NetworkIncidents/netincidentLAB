@@ -1,0 +1,39 @@
+title: "Everything works, monitoring is screaming"
+difficulty: 3
+summary: Users are fine. Redundancy isn't.
+ticket: >
+  ALERT · OSPF adjacency down: r2 <-> r3
+
+  Monitoring flagged a lost OSPF adjacency between r2 and r3 after a timer
+  "tuning" change. Users report no problems: h1 still reaches the server.
+  But if the r1–r3 link fails now, the branch goes dark. Restore full redundancy.
+
+inject:
+  - node: r3
+    cmd: vtysh -c "conf t" -c "interface eth1" -c "ip ospf hello-interval 25"
+
+check:
+  - name: r2 has full adjacencies to r1 and r3
+    node: r2
+    cmd: vtysh -c "show ip ospf neighbor"
+    expect: '(?=.*Full[^\n]*eth1:)(?=.*Full[^\n]*eth2:)'
+  - name: r3 has full adjacencies to r2 and r1
+    node: r3
+    cmd: vtysh -c "show ip ospf neighbor"
+    expect: '(?=.*Full[^\n]*eth1:)(?=.*Full[^\n]*eth2:)'
+  - name: h1 can still reach the server
+    node: h1
+    cmd: ping -c 2 -W 1 10.3.3.10
+
+hints:
+  - Capture on the r2–r3 link. Hellos are flowing in both directions… so why no adjacency?
+  - Compare `show ip ospf interface eth2` on r2 with `show ip ospf interface eth1` on r3.
+  - OSPF neighbours must agree on certain parameters before they'll talk. Timers are one.
+
+explain: >
+  r3's hello interval on eth1 was changed to 25 seconds while r2 still used 10.
+  OSPF drops hellos whose hello/dead intervals don't match, so the two routers kept
+  sending hellos at each other and ignoring them, and the adjacency never formed.
+  Traffic still worked via r1–r3, which is why only monitoring noticed.
+  Fix: `no ip ospf hello-interval` on r3 eth1 (or match it on both ends).
+  Lesson: packets flowing ≠ protocol working.

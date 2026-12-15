@@ -1,0 +1,35 @@
+#!/bin/sh
+# Boot. The same image is a router, a switch, a firewall or the lab's Internet:
+#
+#   router (default)            forward packets, start the hello watcher for
+#                               the learning shell's live tips, start FRR as
+#                               the stock image does
+#   NETINCIDENTLAB_ROLE=switch       no FRR: just stay up. The lab's `exec` runs
+#                               `switch boot <config>` once the links exist,
+#                               which builds the bridge (see learn/switch.py)
+#   NETINCIDENTLAB_ROLE=l3switch     like a router (FRR runs, for routing), and the
+#                               lab's `exec` runs `switch boot <config> --l3`
+#   NETINCIDENTLAB_ROLE=firewall     like a router, but closed first: nothing is
+#                               forwarded until the lab's `exec` runs
+#                               `firewall boot <config>` (learn/firewall.py)
+#   NETINCIDENTLAB_ROLE=internet     no FRR: NAT out of Docker's network (eth0),
+#                               DNS and a test page for the lab (learn/internet.py)
+#
+# Forwarding: netincidentlab's labs run unprivileged (read-only /proc/sys), so it
+# comes from the topology's `sysctls` and these lines quietly do nothing.
+# They still turn it on in a privileged container (containerlab's default).
+mkdir -p /run/netincidentlab
+if [ "$NETINCIDENTLAB_ROLE" = "switch" ]; then
+  exec tail -f /dev/null
+fi
+sysctl -qw net.ipv4.ip_forward=1 2>/dev/null || true
+sysctl -qw net.ipv6.conf.all.forwarding=1 2>/dev/null || true
+if [ "$NETINCIDENTLAB_ROLE" = "internet" ]; then
+  internet init
+  exec tail -f /dev/null
+fi
+if [ "$NETINCIDENTLAB_ROLE" = "firewall" ]; then
+  firewall init
+fi
+python3 /usr/local/lib/netincidentlab/learn/hellowatch.py </dev/null >/dev/null 2>&1 &
+exec /usr/lib/frr/docker-start

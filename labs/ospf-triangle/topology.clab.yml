@@ -1,0 +1,72 @@
+# Three FRR routers in a triangle running OSPF, with a host hanging off r1 and r3.
+#
+#            r2
+#          /    \
+#   h1 - r1 ---- r3 - h2
+#
+# opt.* labels are read by the netincidentlab UI (position, role, console command).
+name: ospf-triangle
+
+topology:
+  defaults:
+    kind: linux
+    # No Docker management network (no eth0, no Docker default route).
+    # Nodes only have the lab links, like real devices; netincidentlab reaches
+    # them with `docker exec`, which doesn't need a network.
+    network-mode: none
+    # Not privileged (containerlab's default is full access to this PC).
+    # NET_ADMIN is enough for addresses and links; the routers add SYS_ADMIN
+    # (FRR needs it) and get forwarding from sysctls (/proc/sys is read-only).
+    privileged: false
+    cap-add: [NET_ADMIN]
+  kinds:
+    linux:
+      # Real FRR plus learning extras (forwarding on, quiet vtysh, tcpdump).
+      # netincidentlab builds it on first deploy from images/frr-router.
+      # With plain containerlab, build it once first (see that Dockerfile).
+      image: netincidentlab/frr-router:10.1.0
+
+  nodes:
+    r1:
+      cap-add: [NET_ADMIN, SYS_ADMIN]
+      sysctls: { net.ipv4.ip_forward: "1", net.ipv6.conf.all.forwarding: "1" }
+      binds:
+        - configs/r1.conf:/etc/frr/frr.conf:ro
+      labels: { opt.role: router, opt.x: 300, opt.y: 330, opt.console: vtysh }
+    r2:
+      cap-add: [NET_ADMIN, SYS_ADMIN]
+      sysctls: { net.ipv4.ip_forward: "1", net.ipv6.conf.all.forwarding: "1" }
+      binds:
+        - configs/r2.conf:/etc/frr/frr.conf:ro
+      labels: { opt.role: router, opt.x: 450, opt.y: 140, opt.console: vtysh }
+    r3:
+      cap-add: [NET_ADMIN, SYS_ADMIN]
+      sysctls: { net.ipv4.ip_forward: "1", net.ipv6.conf.all.forwarding: "1" }
+      binds:
+        - configs/r3.conf:/etc/frr/frr.conf:ro
+      labels: { opt.role: router, opt.x: 600, opt.y: 330, opt.console: vtysh }
+
+    h1:
+      image: ghcr.io/hellt/network-multitool
+      exec:
+        - ip addr add 10.1.1.10/24 dev eth1
+        - ip route add default via 10.1.1.1
+      labels: { opt.role: host, opt.x: 120, opt.y: 420, opt.console: bash }
+    h2:
+      image: ghcr.io/hellt/network-multitool
+      exec:
+        - ip addr add 10.3.3.10/24 dev eth1
+        - ip route add default via 10.3.3.1
+      labels: { opt.role: host, opt.x: 780, opt.y: 420, opt.console: bash }
+
+  links:
+    - endpoints: ["r1:eth1", "r2:eth1"]   # 10.0.12.0/24
+      mtu: 1500
+    - endpoints: ["r2:eth2", "r3:eth1"]   # 10.0.23.0/24
+      mtu: 1500
+    - endpoints: ["r1:eth2", "r3:eth2"]   # 10.0.13.0/24
+      mtu: 1500
+    - endpoints: ["h1:eth1", "r1:eth3"]   # 10.1.1.0/24
+      mtu: 1500
+    - endpoints: ["r3:eth3", "h2:eth1"]   # 10.3.3.0/24
+      mtu: 1500

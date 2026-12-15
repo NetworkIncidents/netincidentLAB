@@ -1,0 +1,41 @@
+title: "The internet is down (but ping works)"
+difficulty: 2
+summary: Websites by name fail, addresses work.
+ticket: >
+  INC-2077 · Priority 2
+
+  Staff say "the internet is down": websites don't open. Our network admin
+  says it's fine, `ping 1.1.1.1` works from h1. Someone added a rule on fw
+  yesterday "to stop staff using outside DNS servers".
+
+inject:
+  - node: fw
+    cmd: firewall -c "conf t" -c "rule 5 deny udp from inside to outside port 53"
+
+check:
+  - name: h1 can look up names (isp.lab, via the ISP's DNS server 100.64.1.1)
+    node: h1
+    cmd: dig +short +time=2 +tries=1 isp.lab
+    expect: '100\.64\.1\.1'
+  - name: h1 reaches the ISP's page
+    node: h1
+    cmd: curl -s -m 3 http://100.64.1.1/
+    expect: You reached the internet
+  - name: the office still sits behind the firewall (no "allow everything" rule)
+    node: fw
+    cmd: firewall -c "show running-config"
+    expect_not: 'from any to any'
+
+hints:
+  - "On h1: `ping 100.64.1.1` works, `nslookup isp.lab` doesn't. What's different about the two?"
+  - "Which server does h1 ask for names? `cat /etc/resolv.conf`. Where is that server?"
+  - "On fw, `show rules`. Rules are checked top to bottom and the first match wins."
+
+explain: >
+  Rule 5 (`deny udp from inside to outside port 53`) blocks DNS. The ISP's DNS
+  server (100.64.1.1) is outside, so the office's own lookups were blocked too:
+  every website lookup failed while pings to addresses still worked, which is
+  why "the internet is down" and "ping works" were both true. Rules are checked
+  in number order, so rule 5 wins before rule 10 allows the rest. Fix: on fw,
+  `conf t` → `no rule 5` (or narrow it so the ISP's DNS server is still
+  allowed, e.g. a rule 4 that allows udp to 100.64.1.1 port 53 first).

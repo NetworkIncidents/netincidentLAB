@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""incident — drive Network Incidents Lab incidents from the terminal (talks to the running server).
+
+  incident list   <lab>
+  incident start  <lab> <incident-id>
+  incident status <lab>
+  incident check  <lab>
+  incident hint   <lab>
+  incident giveup <lab>
+  incident stop   <lab>
+
+Inside the container:  docker exec -it netincidentlab incident list ospf-triangle
+Server URL: $OPT_URL (default http://127.0.0.1:8080)
+"""
+import json
+import os
+import sys
+import time
+import urllib.error
+import urllib.request
+
+BASE = os.environ.get("OPT_URL", "http://127.0.0.1:8080")
+
+
+def call(method, path):
+    req = urllib.request.Request(BASE + path, method=method)
+    try:
+        with urllib.request.urlopen(req) as r:
+            return json.loads(r.read() or b"null")
+    except urllib.error.HTTPError as e:
+        detail = json.loads(e.read() or b"{}").get("detail", e.reason)
+        sys.exit(f"error: {detail}")
+    except urllib.error.URLError as e:
+        sys.exit(f"can't reach Network Incidents Lab at {BASE}: {e.reason}")
+
+
+def show(st):
+    if not st:
+        print("No active incident.")
+        return
+    stars = "●" * st["difficulty"] + "○" * (5 - st["difficulty"])
+    print(f"\n  {st['title']}   {stars}   [{st['state'].upper()}]")
+    print("  " + "-" * 60)
+    for line in st["ticket"].strip().splitlines():
+        print(f"  {line}")
+    if st.get("live_at"):
+        end = st.get("solved_at") or time.time()
+        m, s = divmod(int(end - st["live_at"]), 60)
+        print(f"\n  time {m}:{s:02d}   checks {st['attempts']}   hints {len(st['hints'])}/{st['hints_total']}")
+    for i, h in enumerate(st["hints"], 1):
+        print(f"  hint {i}: {h}")
+    lc = st.get("last_check")
+    if lc:
+        print()
+        for r in lc["results"]:
+            print(f"  {'✔' if r['ok'] else '✘'} {r['name']}")
+    if st.get("explain"):
+        print(f"\n  What happened:\n  {st['explain'].strip()}")
+    print()
+
+
+def main(argv):
+    if len(argv) < 2:
+        sys.exit(__doc__)
+    cmd, lab = argv[0], argv[1]
+    if cmd == "list":
+        for i in call("GET", f"/api/labs/{lab}/incidents"):
+            print(f"  {'●' * i['difficulty']:<6} {i['id']:<28} {i['title']}")
+    elif cmd == "start":
+        if len(argv) < 3:
+            sys.exit("usage: incident start <lab> <incident-id>")
+        call("POST", f"/api/labs/{lab}/incidents/{argv[2]}/start")
+        print("Deploying a clean lab and waiting for it to converge…")
+        while True:
+            time.sleep(3)
+            st = call("GET", f"/api/labs/{lab}/incident")
+            if not st or st["state"] != "starting":
+                break
+            print(".", end="", flush=True)
+        print()
+        show(st)
+    elif cmd == "status":
+        show(call("GET", f"/api/labs/{lab}/incident"))
+    elif cmd == "check":
+        show(call("POST", f"/api/labs/{lab}/incident/check"))
+    elif cmd == "hint":
+        show(call("POST", f"/api/labs/{lab}/incident/hint"))
+    elif cmd == "giveup":
+        show(call("POST", f"/api/labs/{lab}/incident/reveal"))
+    elif cmd == "stop":
+        call("POST", f"/api/labs/{lab}/incident/stop")
+        print("Incident stopped.")
+    else:
+        sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

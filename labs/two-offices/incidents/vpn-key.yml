@@ -1,0 +1,47 @@
+title: "The branch can't open the file server"
+difficulty: 1
+summary: Since last night the branch can't reach anything at HQ, and HQ can't reach the branch.
+ticket: >
+  INC-3102 · Priority 2
+
+  Since this morning the branch office can't open the HQ file server
+  (http://10.1.1.20/ from h3). HQ can't reach the branch either. The internet
+  works fine at both offices. Last night's change log for br-fw says
+  "routine credential update".
+
+inject:
+  - node: br-fw
+    cmd: firewall -c "conf t" -c "vpn peer hq" -c "pre-shared-key Two-Offices-2027"
+
+check:
+  - name: the branch opens the HQ file server (h3 → http://10.1.1.20/)
+    node: h3
+    cmd: curl -s -m 3 http://10.1.1.20/
+    expect: '(?i)multitool|nginx'
+  - name: HQ reaches the branch (h1 → http://10.2.1.10/)
+    node: h1
+    cmd: curl -s -m 3 http://10.2.1.10/
+    expect: '(?i)multitool|nginx'
+  - name: the offices talk through the VPN tunnel
+    node: hq-fw
+    cmd: firewall -c "show vpn"
+    expect: 'branch\s+100\.64\.2\.2\s+UP'
+  - name: the internet still carries no private addresses
+    node: isp
+    cmd: ip -4 route
+    expect_not: '(?m)^10\.'
+
+hints:
+  - "On br-fw and hq-fw, `show vpn`. Is the tunnel up? What does the last attempt say?"
+  - "The two ends must prove to each other who they are. What do they use for that here? Compare it on both firewalls (`show running-config`)."
+  - "On br-fw: `conf t` → `vpn peer hq` → the setting that has to be identical on both ends."
+
+explain: >
+  The "credential update" changed the VPN's pre-shared key on br-fw only. In
+  IKE's second step each firewall proves who it is with that key, so with two
+  different keys each end rejects the other (`show vpn`: "authentication
+  failed"), and the tunnel never comes up. Without the tunnel nothing gets
+  between the offices: the internet doesn't carry private 10.x addresses.
+  Fix: give both ends the same key, e.g. on br-fw `conf t` → `vpn peer hq` →
+  `pre-shared-key Two-Offices-2026` (or put the new key on hq-fw too). A real
+  key rotation changes both ends in the same window.

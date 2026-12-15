@@ -1,0 +1,27 @@
+# Run from the folder you want your labs in:   docker compose up -d
+# Then open http://localhost:8080
+#
+# This follows containerlab's "run containerlab in a container" recipe:
+# privileged + host network + host PID + Docker socket + netns.
+name: netincidentlab   # the compose project, whatever the folder is called
+
+services:
+  netincidentlab:
+    build: .
+    image: netincidentlab:dev
+    container_name: netincidentlab
+    privileged: true
+    network_mode: host
+    pid: host
+    restart: unless-stopped
+    environment:
+      LABS_DIR: ${PWD}/labs
+      HOST: 127.0.0.1          # loopback only; see README "Security"
+      PORT: "8080"
+      # OPT_DEMO: "1"          # fake packets, no containerlab needed (UI dev)
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /var/run/netns:/var/run/netns
+      - /var/lib/docker/containers:/var/lib/docker/containers
+      - /etc/hosts:/etc/hosts
+      - ${PWD}/labs:${PWD}/labs   # same path inside and out — required

@@ -1,0 +1,46 @@
+/* firewall panel (web/firewall.js): a tab next to the consoles */
+.pane.fw-pane { overflow-y: auto; padding: 8px 12px 16px; background: var(--panel); font-size: 13px; }
+.fw-pane.busy { cursor: progress; }
+.fw-pane.busy button { pointer-events: none; opacity: .6; }
+.fw-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+.fw-head .small { flex-basis: 100%; }
+.fw-pane .small { font-size: 12px; }
+.fw-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 10px; }
+.fw-sec { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px 8px; background: #11151c; min-width: 0; }
+.fw-sec h4 { margin: 0 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .6px; color: var(--accent); }
+.fw-sec h4 .muted { text-transform: none; letter-spacing: 0; font-weight: 400; }
+.fw-t { border-collapse: collapse; width: 100%; font: 12px/1.4 var(--mono); }
+.fw-t th { text-align: left; color: var(--muted); font: 600 11px var(--display); padding: 3px 6px; border-bottom: 1px solid var(--line); }
+.fw-t td { padding: 3px 6px; border-bottom: 1px solid var(--raise); }
+.fw-t .ok { color: var(--ok); }
+.fw-t .bad { color: var(--bad); }
+.fw-rule { cursor: pointer; }
+.fw-rule:hover td { background: var(--raise); }
+.fw-special td { color: var(--muted); font-style: italic; }
+.fw-hits { color: var(--link); }
+.fw-del { color: var(--muted); }
+.fw-del:hover { color: var(--bad); }
+.fw-form { margin-top: 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 5px; color: var(--muted); font-size: 12px; }
+.fw-form .small { flex-basis: 100%; }
+.fw-pane input, .fw-pane select { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 4px;
+  padding: 3px 5px; font: 12px var(--mono); }
+.fw-pane input:disabled { opacity: .4; }
+.fw-zonelist { margin-top: 6px; display: flex; gap: 6px; flex-wrap: wrap; }
+.fw-chip { border: 1px solid var(--line); border-radius: 10px; padding: 1px 8px; }
+.fw-tips { margin: 0 0 8px; padding: 6px 10px; list-style: none; border: 1px solid #5a3d1f; border-radius: 8px; background: #1d1710; }
+.fw-tips li { margin: 2px 0; }
+.fw-err { color: var(--bad); margin: 6px 0; }
+.fw-ran { border: 1px solid var(--line); border-radius: 8px; padding: 4px 10px; margin-bottom: 8px; background: var(--term); }
+.fw-ran.ok { border-color: #2f5a36; }
+.fw-ran.bad { border-color: var(--bad); }
+.fw-ran pre { margin: 4px 0; font: 12px/1.4 var(--mono); white-space: pre-wrap; }
+.fw-ran .fw-out { color: var(--muted); }
+.fw-ran .fw-ran-x { float: right; }
+.fw-peer { border: 1px solid var(--line); border-radius: 7px; padding: 6px 8px; margin-bottom: 8px; display: flex; flex-direction: column; gap: 4px; }
+.fw-peer label { display: flex; justify-content: space-between; gap: 8px; color: var(--muted); font-size: 12px; align-items: center; }
+.fw-peer label.inline { justify-content: flex-start; }
+.fw-state { font: 700 11px var(--mono); padding: 0 6px; border-radius: 4px; border: 1px solid currentColor; }
+.fw-state.ok { color: var(--ok); }
+.fw-state.bad { color: var(--bad); }
+.fw-actions { display: flex; gap: 6px; margin-top: 2px; }
+.fw-pane button.danger { border-color: var(--bad); }

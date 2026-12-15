@@ -1,0 +1,38 @@
+title: "The overnight cleanup"
+difficulty: 2
+summary: A tidy-up change on r1 cut the branch off.
+ticket: >
+  INC-1057 · Priority 1
+
+  Last night someone did a "config cleanup" on r1 to "stop OSPF talking to things
+  it shouldn't". This morning the branch (h1) can't reach anything beyond r1,
+  including the server at 10.3.3.10. The change ticket just says "hardened OSPF".
+
+inject:
+  - node: r1
+    cmd: vtysh -c "conf t" -c "interface eth1" -c "ip ospf passive" -c "interface eth2" -c "ip ospf passive"
+
+check:
+  - name: h1 can reach the server (10.3.3.10)
+    node: h1
+    cmd: ping -c 2 -W 1 10.3.3.10
+  - name: r1 has full OSPF adjacencies on both router links
+    node: r1
+    cmd: vtysh -c "show ip ospf neighbor"
+    expect: '(?=.*Full[^\n]*eth1:)(?=.*Full[^\n]*eth2:)'
+  - name: the host-facing link stays passive
+    node: r1
+    cmd: vtysh -c "show ip ospf interface eth3"
+    expect: 'No Hellos \(Passive interface\)'
+
+hints:
+  - Turn on capture. Which links still carry OSPF hellos, and which went quiet?
+  - On r1, `show ip ospf neighbor`. Who's missing?
+  - Compare `show ip ospf interface eth1` on r1 and r2. What does r1 say about hellos?
+
+explain: >
+  The "hardening" made r1's router-facing interfaces (eth1, eth2) OSPF-passive.
+  A passive interface still advertises its network but sends no hellos, so r1 lost
+  both neighbours and every route beyond itself. Passive belongs on host-facing
+  links only (eth3). Fix: `no ip ospf passive` on eth1 and eth2 and keep it on eth3.
+  The check makes sure you didn't "fix" it by un-passiving everything.

@@ -1,0 +1,33 @@
+title: OSPF Triangle
+# The "Start here" panel: where this lab sits in the learning path
+welcome:
+  order: 1
+  level: Start here
+  teaches: "Routing: three routers find each other with OSPF. Consoles, the routing table, ping and traceroute, and your first incidents."
+description: >
+  Three FRR routers in a triangle running OSPF area 0, with a host on each side.
+  Watch the hellos, then ping across and break a link to see OSPF reroute.
+# Shown in the lab panel and, during incidents, under the ticket.
+note: >
+  Your router changes last until the lab is redeployed, so there's no need to
+  save them. Saving (write memory) is switched off to keep the lab clean, so it
+  will say the write failed. That's expected.
+objectives:
+  - Open h1 and run `ping 10.3.3.10`. Which path do the packets take?
+  - On r1 (vtysh), run `show ip ospf neighbor` and `show ip route`.
+  - "Break the r1–r3 link: right-click that cable → Unplug (or on r1, `conf t` → `interface eth2` → `shutdown`). Watch the pings reroute via r2, then plug it back in."
+
+# Incidents inject their fault only after all of these pass,
+# so the network is genuinely healthy before it breaks.
+ready:
+  - name: r1 has full adjacencies to r2 and r3
+    node: r1
+    cmd: vtysh -c "show ip ospf neighbor"
+    expect: '(?=.*Full[^\n]*eth1:)(?=.*Full[^\n]*eth2:)'
+  - name: r3 has full adjacencies to r2 and r1
+    node: r3
+    cmd: vtysh -c "show ip ospf neighbor"
+    expect: '(?=.*Full[^\n]*eth1:)(?=.*Full[^\n]*eth2:)'
+  - name: h1 can reach h2
+    node: h1
+    cmd: ping -c 1 -W 1 10.3.3.10

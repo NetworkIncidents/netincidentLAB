@@ -1,0 +1,6 @@
+#!/bin/sh
+# netincidentlab's DHCP server and relay (learn/dhcp.py; FRR has no DHCP).
+#   dhcp boot /etc/netincidentlab/dhcp.conf     the lab's starting DHCP config
+#   dhcp -c "show ip dhcp binding"         config or show lines, classic syntax
+#   dhcp show binding|pool|config
+exec python3 /usr/local/lib/netincidentlab/learn/dhcp.py "$@"

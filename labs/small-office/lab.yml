@@ -1,0 +1,35 @@
+title: Small office
+# The "Start here" panel: where this lab sits in the learning path
+welcome:
+  order: 2
+  level: Next
+  teaches: "A firewall: zones, rules, NAT, a web server in a DMZ, and the real internet through this PC."
+description: >
+  An office network behind a firewall, with a public web server in a DMZ and a
+  real connection to the internet (through this PC). Learn zones, rules, NAT
+  and port forwarding, then fix what breaks.
+note: >
+  Your changes last until the lab is redeployed. Saving (write memory) is
+  switched off to keep the lab clean, so it will say the write failed. That's
+  expected. isp really reaches the internet if this PC is online; it blocks
+  your home network.
+objectives:
+  - "Open h1 and run `curl http://100.64.1.1/`: a page from the ISP. Then `ping 1.1.1.1` and `nslookup example.com`: the real internet."
+  - "On fw (firewall CLI), run `show zones`, `show rules` and `show nat`. Which rule let h1 out?"
+  - "While h1 pings 1.1.1.1, run `show connections` on fw. Capture the isp–fw cable: whose address do h1's packets carry there?"
+  - "From isp, `curl http://100.64.1.2/`: the outside world reaching the web server through the port forward."
+  - "From web, `ping 10.1.1.10`. Why doesn't the DMZ get into the office? (`show rules` on fw)"
+
+# Incidents inject their fault only after all of these pass.
+ready:
+  - name: fw has applied its rules
+    node: fw
+    cmd: firewall -c "show zones"
+    expect: 'outside\s+eth1'
+  - name: h1 reaches the ISP through the firewall
+    node: h1
+    cmd: curl -s -m 3 http://100.64.1.1/
+    expect: You reached the internet
+  - name: the web server is up
+    node: web
+    cmd: curl -s -m 3 http://127.0.0.1/

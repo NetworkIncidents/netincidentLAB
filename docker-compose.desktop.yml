@@ -1,0 +1,38 @@
+# Network Incidents Lab on Docker Desktop: the main Windows path (tested on Windows 11).
+# macOS: should work the same way, but untested.
+#
+#   docker compose -f docker-compose.desktop.yml up -d --build
+#   then open http://localhost:8080
+#
+# Differences from docker-compose.yml (Linux):
+#  - No host networking: Docker Desktop's "host" is its own VM, so a host-network
+#    listener isn't reachable from Windows without changing a Docker Desktop
+#    setting. Instead the UI is published on the PC's loopback only.
+#  - Labs live at a path *inside Docker Desktop's VM* (/var/lib/netincidentlab/labs),
+#    not in a Windows folder. Containerlab hands bind paths to the Docker daemon,
+#    which runs in that VM, so the path must exist there. No Ubuntu needed.
+name: netincidentlab   # the compose project, whatever the folder is called
+
+services:
+  netincidentlab:
+    build: .
+    image: netincidentlab:dev
+    container_name: netincidentlab
+    privileged: true
+    pid: host
+    restart: unless-stopped
+    ports:
+      # PC loopback only by default; see README "Security". To reach it from
+      # another machine on a trusted network (anyone who can reach it gets
+      # control of Docker on this PC):
+      #   NETINCIDENTLAB_BIND=0.0.0.0 docker compose -f docker-compose.desktop.yml up -d
+      - "${NETINCIDENTLAB_BIND:-127.0.0.1}:8080:8080"
+    environment:
+      LABS_DIR: ${NETINCIDENTLAB_DATA:-/var/lib/netincidentlab}/labs
+      HOST: 0.0.0.0             # inside the container's own network namespace
+      PORT: "8080"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /var/run/netns:/var/run/netns
+      - /var/lib/docker/containers:/var/lib/docker/containers
+      - ${NETINCIDENTLAB_DATA:-/var/lib/netincidentlab}:${NETINCIDENTLAB_DATA:-/var/lib/netincidentlab}   # same path in the VM and here

@@ -1,0 +1,46 @@
+title: "After the VPN cleanup, the offices are cut off"
+difficulty: 3
+summary: Both firewalls trust each other, yet no traffic passes between the offices.
+ticket: >
+  INC-3188 · Priority 1
+
+  After last night's VPN "cleanup" on br-fw, HQ and the branch can't reach
+  each other at all: no file server from the branch, no printer page from
+  HQ. The internet works at both offices. The engineer says the key was not
+  touched and the firewalls "can see each other fine".
+
+inject:
+  - node: br-fw
+    cmd: firewall -c "conf t" -c "vpn peer hq" -c "no local-network 10.2.1.0/24" -c "local-network 10.1.2.0/24"
+
+check:
+  - name: the branch opens the HQ file server (h3 → http://10.1.1.20/)
+    node: h3
+    cmd: curl -s -m 3 http://10.1.1.20/
+    expect: '(?i)multitool|nginx'
+  - name: HQ reaches the branch (h1 → http://10.2.1.10/)
+    node: h1
+    cmd: curl -s -m 3 http://10.2.1.10/
+    expect: '(?i)multitool|nginx'
+  - name: the offices talk through the VPN tunnel
+    node: br-fw
+    cmd: firewall -c "show vpn"
+    expect: 'hq\s+100\.64\.1\.2\s+UP'
+  - name: the internet still carries no private addresses
+    node: isp
+    cmd: ip -4 route
+    expect_not: '(?m)^10\.'
+
+hints:
+  - "On both firewalls, `show vpn`. What's the state, and what does the last attempt say?"
+  - "IKE only: the firewalls agreed on keys and trust each other, but the second part, which networks go through the tunnel, failed. Where are those networks set?"
+  - "Put both firewalls' `vpn peer` blocks side by side. One end's local-network must be the other end's remote-network, exactly. Then check each against the real addresses (`show ip interface brief`)."
+
+explain: >
+  The cleanup changed br-fw's local-network from 10.2.1.0/24 to 10.1.2.0/24
+  (two digits swapped). Both firewalls still authenticate each other, so
+  IKE comes up ("IKE only"), but the networks each side asks for no longer
+  mirror the other side's, and the tunnel for the offices' traffic is
+  refused (TS_UNACCEPTABLE). The branch's real network, 10.2.1.0/24, isn't
+  covered by any tunnel at all. Fix: on br-fw, `conf t` → `vpn peer hq` →
+  `no local-network 10.1.2.0/24` → `local-network 10.2.1.0/24`.

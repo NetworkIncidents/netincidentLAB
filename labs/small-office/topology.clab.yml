@@ -1,0 +1,89 @@
+# Small office: a firewall between the office, a web server (DMZ) and the
+# real internet. See lab.yml for what to try and incidents/ for what breaks.
+#
+#   isp ──── fw ──── sw1 ── h1, h2       office  10.1.1.0/24  (fw eth2 .1)
+#  (internet) │                          DMZ     10.2.2.0/24  (fw eth3 .1)
+#            web                         uplink  100.64.1.0/24 (isp .1, fw .2)
+#
+# isp is the lab's way out: it keeps Docker's network (eth0) and NATs out
+# through this PC, blocks private addresses (your home network), answers DNS
+# and serves a test page. Like a real ISP it only routes back to fw's own
+# address, so fw must NAT the office.
+name: small-office
+
+topology:
+  defaults:
+    kind: linux
+    # Not privileged (containerlab's default is full access to this PC).
+    privileged: false
+    cap-add: [NET_ADMIN]
+  kinds:
+    linux:
+      image: netincidentlab/frr-router:10.1.0
+
+  nodes:
+    isp:
+      env: { NETINCIDENTLAB_ROLE: internet }
+      sysctls: { net.ipv4.ip_forward: "1" }
+      exec:
+        - ip addr add 100.64.1.1/24 dev eth1
+      labels: { opt.role: internet, opt.x: 130, opt.y: 120, opt.console: internet }
+    fw:
+      # FRR for addresses and the default route; the firewall CLI for zones,
+      # rules and NAT. It forwards nothing until `firewall boot` has run.
+      network-mode: none
+      cap-add: [NET_ADMIN, SYS_ADMIN]
+      sysctls: { net.ipv4.ip_forward: "1", net.ipv6.conf.all.forwarding: "1" }
+      env: { NETINCIDENTLAB_ROLE: firewall }
+      binds:
+        - configs/fw.conf:/etc/frr/frr.conf:ro
+        - configs/fw-firewall.conf:/etc/netincidentlab/firewall.conf:ro
+      exec:
+        - firewall boot /etc/netincidentlab/firewall.conf
+      labels: { opt.role: firewall, opt.x: 340, opt.y: 250, opt.console: firewall }
+    sw1:
+      network-mode: none
+      env: { NETINCIDENTLAB_ROLE: switch }
+      binds:
+        - configs/sw1.conf:/etc/netincidentlab/switch.conf:ro
+      exec:
+        - switch boot /etc/netincidentlab/switch.conf --dumb
+      labels: { opt.role: switch, opt.switch: dumb, opt.x: 590, opt.y: 250, opt.console: switch }
+    h1:
+      network-mode: none
+      image: ghcr.io/hellt/network-multitool
+      exec:
+        - ip addr add 10.1.1.10/24 dev eth1
+        - ip route add default via 10.1.1.1
+        - sh -c "echo nameserver 100.64.1.1 > /etc/resolv.conf"
+      labels: { opt.role: host, opt.x: 500, opt.y: 430, opt.console: bash }
+    h2:
+      network-mode: none
+      image: ghcr.io/hellt/network-multitool
+      exec:
+        - ip addr add 10.1.1.11/24 dev eth1
+        - ip route add default via 10.1.1.1
+        - sh -c "echo nameserver 100.64.1.1 > /etc/resolv.conf"
+      labels: { opt.role: host, opt.x: 700, opt.y: 430, opt.console: bash }
+    web:
+      # the office's public web server, reached from outside through a port forward
+      network-mode: none
+      image: ghcr.io/hellt/network-multitool
+      exec:
+        - ip addr add 10.2.2.10/24 dev eth1
+        - ip route add default via 10.2.2.1
+        - sh -c "echo nameserver 100.64.1.1 > /etc/resolv.conf"
+        - nginx   # containerlab replaces the image's own command, so start the web server
+      labels: { opt.role: host, opt.x: 210, opt.y: 430, opt.console: bash }
+
+  links:
+    - endpoints: ["isp:eth1", "fw:eth1"]   # 100.64.1.0/24
+      mtu: 1500
+    - endpoints: ["fw:eth2", "sw1:eth1"]   # 10.1.1.0/24
+      mtu: 1500
+    - endpoints: ["sw1:eth2", "h1:eth1"]   # 10.1.1.0/24
+      mtu: 1500
+    - endpoints: ["sw1:eth3", "h2:eth1"]   # 10.1.1.0/24
+      mtu: 1500
+    - endpoints: ["fw:eth3", "web:eth1"]   # 10.2.2.0/24
+      mtu: 1500

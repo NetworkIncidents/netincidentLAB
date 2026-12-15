@@ -1,0 +1,13 @@
+# Only what the Dockerfile copies is needed; keep the rest (and anything private) out
+# of the build context.
+.git
+.github
+.env
+*.md
+!README.md
+docs
+*.patch
+*.zip
+**/__pycache__
+labs/*/clab-*
+labs/*/.netincidentlab-builtin

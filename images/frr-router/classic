@@ -1,0 +1,6 @@
+#!/bin/sh
+# The Classic CLI router console (learn/classic.py): Cisco-style commands and
+# port names over FRR.
+#   classic                            interactive console (opt.console: classic)
+#   classic -c "show ip interface brief"   run commands and exit
+exec python3 /usr/local/lib/netincidentlab/learn/classic.py "$@"

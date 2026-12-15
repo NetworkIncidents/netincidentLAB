@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.venv/
+# containerlab runtime dirs
+labs/*/clab-*/
+labs/*/.*.clab.yml.bak
+# The app marks copied built-in labs with this (see entrypoint.sh)
+labs/*/.netincidentlab-builtin
+# local settings (e.g. NETINCIDENTLAB_BIND), not for the repo
+.env

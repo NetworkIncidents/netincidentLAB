@@ -1,0 +1,14 @@
+#!/bin/sh
+# Shadows /usr/bin/vtysh (earlier in PATH).
+#
+# Docker gives containers a huge open-file limit, and vtysh warns
+# "FD Limit set: ... is stupidly large" on every start, so lower it first.
+#
+# A person typing at a terminal gets the learning shell (real vtysh plus
+# beginner tips). Anything else (`vtysh -c …`, scripts, incident checks, FRR's
+# own `vtysh -b`) gets plain vtysh. NETINCIDENTLAB_PLAIN=1 forces plain vtysh.
+ulimit -n 1024 2>/dev/null
+if [ $# -eq 0 ] && [ -t 0 ] && [ -t 1 ] && [ -z "$NETINCIDENTLAB_PLAIN" ]; then
+  exec python3 /usr/local/lib/netincidentlab/learn/shell.py
+fi
+exec /usr/bin/vtysh "$@"

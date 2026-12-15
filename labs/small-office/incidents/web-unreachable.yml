@@ -1,0 +1,37 @@
+title: "Our website is down"
+difficulty: 3
+summary: Customers can't reach the web server since a firewall change.
+ticket: >
+  INC-2113 · Priority 1
+
+  Customers report our website (http://100.64.1.2/ from outside) is down.
+  Inside the office it loads fine at http://10.2.2.10/. The firewall team
+  says they "opened the port for the new app" on fw yesterday afternoon.
+  Test from the outside: the isp node is the internet.
+
+inject:
+  - node: fw
+    cmd: firewall -c "conf t" -c "rule 30 allow tcp from outside to dmz port 8080"
+
+check:
+  - name: the website loads from outside (isp → http://100.64.1.2/)
+    node: isp
+    cmd: curl -s -m 3 http://100.64.1.2/
+    expect: '(?i)multitool|nginx'
+  - name: the DMZ is still closed to everything else from outside
+    node: fw
+    cmd: firewall -c "show running-config"
+    expect_not: 'allow (icmp |tcp |udp )?from outside to (dmz|any) *$|from any to any'
+
+hints:
+  - "From isp, `curl -m 3 http://100.64.1.2/`. On fw, `show nat`: does the port forward count the attempts?"
+  - "On fw, `show rules`: which line's hits go up each time you try? Not every rule, look at the last one."
+  - "A port forward only changes where the connection goes. Which rule must still allow it, and what port does it name?"
+
+explain: >
+  The "opened the port" change replaced rule 30 (`allow tcp from outside to dmz
+  port 80`) with port 8080. The port forward still sends outside connections on
+  port 80 to 10.2.2.10, but no rule allows outside to dmz on port 80 any more,
+  so they fall through to the default deny (its hit count rises with each try).
+  Fix: on fw, `conf t` → `rule 30 allow tcp from outside to dmz port 80`
+  (and a separate rule, e.g. 35, for 8080 if the new app really needs it).

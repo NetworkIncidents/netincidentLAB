@@ -1,0 +1,25 @@
+# Which FRR daemons run. zebra and staticd always run; ospfd and bgpd are on
+# so OSPF and BGP labs work without extra files. A lab can bind its own copy
+# over /etc/frr/daemons to change this.
+zebra=yes
+bgpd=yes
+ospfd=yes
+ospf6d=no
+ripd=no
+ripngd=no
+isisd=no
+pimd=no
+ldpd=no
+nhrpd=no
+eigrpd=no
+babeld=no
+sharpd=no
+pbrd=no
+bfdd=no
+fabricd=no
+vrrpd=no
+
+vtysh_enable=yes
+zebra_options="  -A 127.0.0.1 -s 90000000"
+bgpd_options="   -A 127.0.0.1"
+ospfd_options="  -A 127.0.0.1"

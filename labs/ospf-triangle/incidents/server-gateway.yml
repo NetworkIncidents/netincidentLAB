@@ -1,0 +1,34 @@
+title: "The server is down (it isn't)"
+difficulty: 1
+summary: The server team swears it's the network.
+ticket: >
+  INC-1042 · Priority 2
+
+  Branch users on h1 can't reach the file server at 10.3.3.10.
+  The server team says the server is up, it can see its own gateway is fine,
+  and "it's obviously the network". Nobody on the network team changed anything.
+
+inject:
+  - node: h2
+    cmd: ip route replace default via 10.3.3.254
+
+check:
+  - name: h1 can reach the server (10.3.3.10)
+    node: h1
+    cmd: ping -c 2 -W 1 10.3.3.10
+  - name: the server can reach h1 (10.1.1.10)
+    node: h2
+    cmd: ping -c 2 -W 1 10.1.1.10
+
+hints:
+  - Start a capture and ping from h1. Do the requests reach h2? Does anything come back?
+  - The requests arrive. So the problem is the reply path. Look at h2's routing table.
+  - What is 10.3.3.254? Check h2's ARP table (`ip neigh`) — does anything answer for it?
+
+explain: >
+  h2's default gateway pointed at 10.3.3.254, an address nobody owns, instead of
+  its real gateway r3 (10.3.3.1). Pings from h1 arrived fine, but every reply went to
+  a next hop that never answered ARP, so it was dropped. One-way traffic is the classic
+  sign of a return-path problem. Fix on h2: `ip route replace default via 10.3.3.1`
+  (on Linux the command needs a verb like `replace` or `add`, unlike Cisco's `ip route`).
+  Lesson: "it's the network" sometimes means the server's own routing.

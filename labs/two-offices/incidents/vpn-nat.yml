@@ -1,0 +1,49 @@
+title: "The VPN is up, but HQ can't reach the branch"
+difficulty: 2
+summary: The tunnel says UP on both firewalls, the branch still reaches HQ, but nothing from HQ gets to the branch.
+ticket: >
+  INC-3147 · Priority 2
+
+  Nobody at HQ can open the branch printer's status page
+  (http://10.2.1.10/ from h1) since yesterday's firewall clean-up on hq-fw.
+  The branch can still open the HQ file server, the internet works at both
+  offices, and the VPN shows UP on both firewalls, so the network team says
+  "it's not the VPN".
+
+inject:
+  - node: hq-fw
+    cmd: firewall -c "conf t" -c "no nat exempt vpn" && conntrack -F
+
+check:
+  - name: HQ reaches the branch printer page (h1 → http://10.2.1.10/)
+    node: h1
+    cmd: curl -s -m 3 http://10.2.1.10/
+    expect: '(?i)multitool|nginx'
+  - name: the branch still opens the HQ file server
+    node: h3
+    cmd: curl -s -m 3 http://10.1.1.20/
+    expect: '(?i)multitool|nginx'
+  - name: HQ still reaches the internet (h1 → the ISP's page)
+    node: h1
+    cmd: curl -s -m 3 http://100.64.1.1/
+    expect: You reached the internet
+  - name: the offices talk through the VPN tunnel
+    node: hq-fw
+    cmd: firewall -c "show vpn"
+    expect: 'branch\s+100\.64\.2\.2\s+UP'
+
+hints:
+  - "On hq-fw, `show vpn` while h1 tries the branch: do the In/Out counts move? Now try from h3 to HQ. What's different?"
+  - "Capture the hq-fw–isp cable while h1 runs `curl -m 3 http://10.2.1.10/`. Do you see ESP, or something else? Which source address does it have?"
+  - "On hq-fw, `show nat`. Compare it with br-fw's."
+
+explain: >
+  The clean-up removed `nat exempt vpn` from hq-fw. NAT runs before the
+  tunnel picks its traffic: h1's requests to the branch got hq-fw's outside
+  address (100.64.1.2) as their source, no longer matched the tunnel's
+  local-network (10.1.1.0/24), and went out unencrypted onto the internet,
+  which drops private destinations. The other direction kept working
+  because NAT only decides for new connections, and replies to the branch's
+  connections follow the connection they belong to. Fix: on hq-fw,
+  `conf t` → `nat exempt vpn`. Removing `nat masquerade outside` instead would
+  fix the VPN but take HQ off the internet.

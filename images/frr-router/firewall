@@ -1,0 +1,6 @@
+#!/bin/sh
+# The firewall console and filtering engine (learn/firewall.py).
+#   firewall                   interactive CLI
+#   firewall -c "show rules"   run commands and exit
+#   firewall boot FILE         apply a startup config
+exec python3 /usr/local/lib/netincidentlab/learn/firewall.py "$@"

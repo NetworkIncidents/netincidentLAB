@@ -1,0 +1,6 @@
+#!/bin/sh
+# The switch console and config engine (learn/switch.py).
+#   switch                  interactive CLI
+#   switch -c "show vlan"   run commands and exit
+#   switch boot FILE        build the bridge and apply a startup config
+exec python3 /usr/local/lib/netincidentlab/learn/switch.py "$@"

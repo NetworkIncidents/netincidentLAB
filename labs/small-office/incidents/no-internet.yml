@@ -1,0 +1,38 @@
+title: "Nobody can get online"
+difficulty: 1
+summary: After a firewall change, the whole office lost the internet.
+ticket: >
+  INC-2041 · Priority 1
+
+  Since this morning nobody in the office can reach anything on the internet,
+  not even the ISP's own page (http://100.64.1.1/). The office network itself
+  is fine: h1 and h2 can ping each other and the firewall. Last night's change
+  ticket for fw says "removed unused config".
+
+inject:
+  - node: fw
+    cmd: firewall -c "conf t" -c "no nat masquerade outside"
+
+check:
+  - name: h1 reaches the ISP's page
+    node: h1
+    cmd: curl -s -m 3 http://100.64.1.1/
+    expect: You reached the internet
+  - name: the office leaves through fw's address (NAT on the firewall, not a fix at the ISP)
+    node: fw
+    cmd: firewall -c "show running-config"
+    expect: '\nnat masquerade outside\n'
+
+hints:
+  - "On fw, `show rules`: does rule 10 still get hits when h1 tries to get out? So the firewall lets it through. What happens next?"
+  - "Capture the isp–fw cable while h1 runs `ping 100.64.1.1`. Which source address do the requests have? Do replies come back?"
+  - "isp is like a real ISP: it only knows the way back to 100.64.1.0/24. On fw, compare `show nat` with what the office needs."
+
+explain: >
+  The "unused config" was `nat masquerade outside`. Without it, h1's packets
+  leave fw with h1's own address (10.1.1.10). The ISP has no route back to a
+  private 10.x address (no real ISP does), so every reply is lost: requests go
+  out, nothing returns. Source NAT replaces the office addresses with fw's
+  outside address (100.64.1.2), which the ISP can reach. Fix: on fw,
+  `conf t` → `nat masquerade outside`. Adding a route on the ISP would also
+  make it work, but you don't control a real ISP's routers.

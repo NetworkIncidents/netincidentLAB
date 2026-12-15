@@ -1,0 +1,51 @@
+title: Two offices (VPN)
+# The "Start here" panel: where this lab sits in the learning path
+welcome:
+  order: 3
+  level: Then
+  teaches: "A site-to-site VPN between two offices: an IPsec tunnel, packets you can watch get encrypted, and rules for the tunnel."
+description: >
+  A company with two offices, HQ and a branch, each behind its own firewall
+  on the internet. A site-to-site VPN between the firewalls joins the two
+  office networks through an encrypted tunnel. Learn how it's set up, watch
+  the encryption happen, then fix what breaks.
+note: >
+  Your changes last until the lab is redeployed. isp is the real internet
+  (through this PC) and the internet between the offices: it never carries
+  private 10.x addresses, so the offices only reach each other through the
+  VPN.
+objectives:
+  - "On hq-fw (firewall CLI), run `show vpn`: the tunnel to the branch, its state and packet counts. Then `show running-config`: the `vpn peer branch` block. Compare it with br-fw's: what's the same, what's mirrored?"
+  - "From h3 (the branch), `curl http://10.1.1.20/`: the HQ file server, across the internet. Run `show vpn` again: the counts went up."
+  - "Capture, then repeat the curl. Click a packet on the h3–br-fw cable, then one on the br-fw–isp cable. Same request: what can you see in each? (ESP = encrypted)"
+  - "On hq-fw, `clear vpn`, and watch the isp cables: the IKE packets are the two firewalls agreeing on keys and proving who they are."
+  - "On hq-fw, `show rules`: rules 40 and 41 name the `vpn` zone. And `show nat`: why is tunnel traffic exempt from NAT?"
+  - "From h1, `curl http://100.64.1.1/` and `ping 1.1.1.1`: the internet still works next to the VPN."
+network_plus:
+  - "1.4 Protocols: IPsec (ESP, IKE)"
+  - "3.5 Site-to-site VPN"
+  - "4.3 Security rules: firewall rules"
+  - "5.5 Protocol analyzer"
+
+# Incidents inject their fault only after all of these pass.
+ready:
+  - name: hq-fw has applied its rules
+    node: hq-fw
+    cmd: firewall -c "show zones"
+    expect: 'outside\s+eth1'
+  - name: the VPN is up
+    node: hq-fw
+    cmd: firewall -c "show vpn"
+    expect: 'branch\s+100\.64\.2\.2\s+UP'
+  - name: the branch reaches the HQ file server through the VPN
+    node: h3
+    cmd: curl -s -m 3 http://10.1.1.20/
+    expect: '(?i)multitool|nginx'
+  - name: HQ reaches the branch
+    node: h1
+    cmd: curl -s -m 3 http://10.2.1.10/
+    expect: '(?i)multitool|nginx'
+  - name: HQ reaches the internet
+    node: h1
+    cmd: curl -s -m 3 http://100.64.1.1/
+    expect: You reached the internet

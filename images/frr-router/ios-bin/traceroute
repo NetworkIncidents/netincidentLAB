@@ -1,0 +1,8 @@
+#!/bin/sh
+# `traceroute` for the router console (learning shell only): vtysh's
+# `traceroute HOST` runs `traceroute` from PATH. Lab devices have no DNS, so
+# looking up each hop's name stalls ~5 s per hop: show addresses only.
+if [ $# -eq 1 ]; then
+  exec /usr/bin/traceroute -n "$1"
+fi
+exec /usr/bin/traceroute "$@"

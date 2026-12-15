@@ -1,0 +1,112 @@
+# Two offices: HQ and a branch, each behind its own firewall, both on the
+# internet, joined by a site-to-site IPsec VPN between the firewalls.
+# See lab.yml for what to try and incidents/ for what breaks.
+#
+#                     isp (the internet)
+#           100.64.1.0/24  /        \  100.64.2.0/24
+#                     hq-fw          br-fw
+#   HQ 10.1.1.0/24      │              │      Branch 10.2.1.0/24
+#                      sw1             h3     (fw eth2 .1, h3 .10)
+#                    /     \
+#                  h1       files      (fw eth2 .1, h1 .10, files .20)
+#
+#   hq-fw ════ encrypted tunnel (IPsec) ════ br-fw   carries 10.1.1.0/24 <-> 10.2.1.0/24
+#
+# isp is the lab's way out to the real internet (through this PC) and the
+# internet between the offices: it routes between their 100.64 addresses
+# but never to private 10.x networks, so the offices only reach each other
+# through the VPN.
+name: two-offices
+
+topology:
+  defaults:
+    kind: linux
+    # Not privileged (containerlab's default is full access to this PC).
+    privileged: false
+    cap-add: [NET_ADMIN]
+  kinds:
+    linux:
+      image: netincidentlab/frr-router:10.1.0
+
+  nodes:
+    isp:
+      env: { NETINCIDENTLAB_ROLE: internet }
+      sysctls: { net.ipv4.ip_forward: "1" }
+      exec:
+        - ip addr add 100.64.1.1/24 dev eth1
+        - ip addr add 100.64.2.1/24 dev eth2
+      labels: { opt.role: internet, opt.x: 450, opt.y: 90, opt.console: internet }
+    hq-fw:
+      # FRR for addresses and the default route; the firewall CLI for zones,
+      # rules, NAT and the VPN. It forwards nothing until `firewall boot` has run.
+      network-mode: none
+      cap-add: [NET_ADMIN, SYS_ADMIN]
+      sysctls: { net.ipv4.ip_forward: "1", net.ipv6.conf.all.forwarding: "1" }
+      env: { NETINCIDENTLAB_ROLE: firewall }
+      binds:
+        - configs/hq-fw.conf:/etc/frr/frr.conf:ro
+        - configs/hq-fw-firewall.conf:/etc/netincidentlab/firewall.conf:ro
+      exec:
+        - firewall boot /etc/netincidentlab/firewall.conf
+      labels: { opt.role: firewall, opt.x: 240, opt.y: 230, opt.console: firewall }
+    br-fw:
+      network-mode: none
+      cap-add: [NET_ADMIN, SYS_ADMIN]
+      sysctls: { net.ipv4.ip_forward: "1", net.ipv6.conf.all.forwarding: "1" }
+      env: { NETINCIDENTLAB_ROLE: firewall }
+      binds:
+        - configs/br-fw.conf:/etc/frr/frr.conf:ro
+        - configs/br-fw-firewall.conf:/etc/netincidentlab/firewall.conf:ro
+      exec:
+        - firewall boot /etc/netincidentlab/firewall.conf
+      labels: { opt.role: firewall, opt.x: 660, opt.y: 230, opt.console: firewall }
+    sw1:
+      network-mode: none
+      env: { NETINCIDENTLAB_ROLE: switch }
+      binds:
+        - configs/sw1.conf:/etc/netincidentlab/switch.conf:ro
+      exec:
+        - switch boot /etc/netincidentlab/switch.conf --dumb
+      labels: { opt.role: switch, opt.switch: dumb, opt.x: 240, opt.y: 360, opt.console: switch }
+    h1:
+      network-mode: none
+      image: ghcr.io/hellt/network-multitool
+      exec:
+        - ip addr add 10.1.1.10/24 dev eth1
+        - ip route add default via 10.1.1.1
+        - sh -c "echo nameserver 100.64.1.1 > /etc/resolv.conf"
+      labels: { opt.role: host, opt.x: 140, opt.y: 480, opt.console: bash }
+    files:
+      # HQ's file server: the branch uses it over the VPN
+      network-mode: none
+      image: ghcr.io/hellt/network-multitool
+      exec:
+        - ip addr add 10.1.1.20/24 dev eth1
+        - ip route add default via 10.1.1.1
+        - sh -c "echo nameserver 100.64.1.1 > /etc/resolv.conf"
+        - nginx   # containerlab replaces the image's own command, so start the web server
+      labels: { opt.role: host, opt.x: 340, opt.y: 480, opt.console: bash }
+    h3:
+      # the branch's PC; it also serves the branch printer's status page
+      network-mode: none
+      image: ghcr.io/hellt/network-multitool
+      exec:
+        - ip addr add 10.2.1.10/24 dev eth1
+        - ip route add default via 10.2.1.1
+        - sh -c "echo nameserver 100.64.2.1 > /etc/resolv.conf"
+        - nginx
+      labels: { opt.role: host, opt.x: 660, opt.y: 400, opt.console: bash }
+
+  links:
+    - endpoints: ["isp:eth1", "hq-fw:eth1"]   # 100.64.1.0/24
+      mtu: 1500
+    - endpoints: ["isp:eth2", "br-fw:eth1"]   # 100.64.2.0/24
+      mtu: 1500
+    - endpoints: ["hq-fw:eth2", "sw1:eth1"]   # 10.1.1.0/24
+      mtu: 1500
+    - endpoints: ["sw1:eth2", "h1:eth1"]      # 10.1.1.0/24
+      mtu: 1500
+    - endpoints: ["sw1:eth3", "files:eth1"]   # 10.1.1.0/24
+      mtu: 1500
+    - endpoints: ["br-fw:eth2", "h3:eth1"]    # 10.2.1.0/24
+      mtu: 1500

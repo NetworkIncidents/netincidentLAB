@@ -1,0 +1,51 @@
+title: "Calls keep breaking up"
+difficulty: 3
+summary: The branch reaches the server, but some packets never make it.
+ticket: >
+  INC-1068 · Priority 2
+
+  Branch users (h1) say voice calls to the server at 10.3.3.10 keep breaking up
+  and downloads sometimes stall. It's not down: most things work, some of the
+  time. Our sites are joined two ways: a line we rent from a provider, and our
+  own path through r2. If the provider's line is to blame, they won't touch it
+  before next week: keep the branch working well until then, without touching
+  their line.
+
+inject:
+  # One direction only: r3 → r1 on the provider's line drops a quarter of its
+  # packets. Fixing only r1's side doesn't help, because the replies still come
+  # back that way.
+  - node: r3
+    cmd: tc qdisc replace dev eth2 root netem loss 25%
+
+check:
+  - name: h1 reaches the server with no packets lost
+    node: h1
+    cmd: ping -c 30 -i 0.2 -W 1 -q 10.3.3.10
+    expect: ' 0% packet loss'
+    timeout: 30
+  - name: the server reaches h1 with no packets lost
+    node: h2
+    cmd: ping -c 30 -i 0.2 -W 1 -q 10.1.1.10
+    expect: ' 0% packet loss'
+    timeout: 30
+  - name: the provider's line is left for the provider to fix
+    node: r3
+    cmd: tc qdisc show dev eth2
+    expect: netem
+
+hints:
+  - On h1, run `ping -c 50 10.3.3.10`. How many are lost? Then try `mtr -n -c 50 10.3.3.10`. Where does the loss start?
+  - Ping each router address on the way (10.0.13.3, 10.0.12.2, 10.0.23.3…) with `-c 50`. Which link loses packets? A ping needs both directions to work.
+  - Look at the path the requests take and the path the replies take back (`traceroute` from each host). OSPF picks the lowest total cost, separately on each router.
+
+explain: >
+  The provider's line between r1 and r3 lost 25% of the packets going from r3
+  to r1. Requests from h1 got through, but a quarter of the replies didn't. OSPF
+  can't see loss (its hellos mostly got through, so the neighbours stayed up),
+  so it kept using the cheapest path. The fix is to steer traffic onto your own
+  path through r2: the replies leave from r3, so r3 has to stop preferring the
+  line (`ip ospf cost 100` on r3's eth2; doing r1 too keeps both directions
+  on the same path), or take the line out of service with `shutdown` on it.
+  Changing only r1 sends the requests via r2 but the replies still come back
+  over the lossy line.

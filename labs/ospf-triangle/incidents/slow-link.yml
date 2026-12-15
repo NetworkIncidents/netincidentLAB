@@ -1,0 +1,49 @@
+title: "Everything is slow"
+difficulty: 2
+summary: The branch can reach the server, but everything crawls.
+ticket: >
+  INC-1062 · Priority 2
+
+  Since about 9:00 everything the branch (h1) does with the server at 10.3.3.10
+  is painfully slow. Nothing is down, it just crawls. Our sites are joined two ways:
+  a line we rent from a provider, and our own path through r2. One of them may be
+  the problem. If it's the provider's line, they say a fix will take days: keep
+  the branch working well until then, without touching their line.
+
+inject:
+  # The provider's line (r1–r3) gets 300 ms each way. Done inside the routers,
+  # so the canvas shows nothing.
+  - node: r1
+    cmd: tc qdisc replace dev eth2 root netem delay 300ms
+  - node: r3
+    cmd: tc qdisc replace dev eth2 root netem delay 300ms
+
+check:
+  - name: h1 reaches the server quickly (under 50 ms)
+    node: h1
+    cmd: ping -c 4 -i 0.3 -W 2 -q 10.3.3.10 | awk -F/ '/^rtt/ { ok = ($5 < 50) } END { exit !ok }'
+  - name: the server reaches h1 quickly (under 50 ms)
+    node: h2
+    cmd: ping -c 4 -i 0.3 -W 2 -q 10.1.1.10 | awk -F/ '/^rtt/ { ok = ($5 < 50) } END { exit !ok }'
+  - name: the provider's line is left for the provider to fix
+    node: r1
+    cmd: tc qdisc show dev eth2
+    expect: netem
+  - name: the provider's line is left for the provider to fix (other end)
+    node: r3
+    cmd: tc qdisc show dev eth2
+    expect: netem
+
+hints:
+  - On h1, run `ping 10.3.3.10` and look at the time. Then `traceroute -n 10.3.3.10`. Which hop adds the time?
+  - Ping each router address on the way, one hop at a time. Which link is slow, and which path is the traffic taking?
+  - OSPF picks the path with the lowest total cost. On r1, `show ip ospf interface eth2` shows that link's cost. How could you make the other path the cheaper one, in both directions?
+
+explain: >
+  The provider's line between r1 and r3 had 300 ms of delay each way, so every
+  round trip from h1 to the server took over 600 ms. OSPF can't see delay: it
+  only knows costs, and the direct line was the cheapest path, so it kept using
+  it. The fix is to steer traffic onto your own path through r2 until the
+  provider repairs their line: `ip ospf cost 100` on eth2 of both r1 and r3
+  (both ends, or the replies still come back the slow way), or take the line out
+  of service with `shutdown` on it. The line itself stays the provider's problem.
