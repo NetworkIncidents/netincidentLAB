@@ -52,7 +52,7 @@ curl -fsSL https://raw.githubusercontent.com/NetworkIncidents/netincidentLAB/mai
 
 ## Update, stop, remove
 
-- **Update:** run the same install command again. Your labs are kept.
+- **Update:** run the same install command again. Your labs are kept. When a newer version is out, the app shows it next to its name.
 - **Stop:** quit Docker Desktop. Network Incidents Lab starts again with it.
 - **Remove:** run the install command with `NETINCIDENTLAB_UNINSTALL` set:
   - Windows: `$env:NETINCIDENTLAB_UNINSTALL = "1"`, then the install command
@@ -60,18 +60,23 @@ curl -fsSL https://raw.githubusercontent.com/NetworkIncidents/netincidentLAB/mai
 
 ## If something goes wrong
 
-The installer checks each step and tells you what to do. The common ones:
+The installer checks your computer first, then lists what to fix and in which order. To only run those checks and change nothing, set `NETINCIDENTLAB_CHECK` to `1` before the install command. The common ones:
 
 | You see | Do this |
 |---|---|
-| "Docker Desktop isn't installed" | Do steps 1 and 2 above, in that order (WSL first). |
-| "Windows hypervisor is not running" in Docker Desktop | Turn on virtualisation (Intel VT-x / AMD-V) in your PC's BIOS. On a virtual machine, turn on nested virtualisation. |
+| "WSL isn't installed" or "Docker Desktop isn't installed" | Do steps 1 and 2 above, in that order (WSL first). |
+| "Virtualisation is off", or "Windows hypervisor is not running" in Docker Desktop | Turn on virtualisation (Intel VT-x, AMD-V or SVM) in your PC's BIOS/UEFI: [Microsoft's guide](https://support.microsoft.com/windows/enable-virtualization-on-windows-c5578302-6e43-4b4b-a449-8ced115f58e1). On a virtual machine, turn on nested virtualisation in its settings. |
+| "Can't reach ghcr.io" (or quay.io) | The app and the labs are downloaded from there. Check you're online. A work or school network may block it: try another one. |
 | "Port 8080 is already in use" | Something else uses that port. Pick another: `$env:NETINCIDENTLAB_PORT = "8081"` (Windows) or `NETINCIDENTLAB_PORT=8081` (Mac/Linux), then run the install again and open http://localhost:8081. |
-| The page doesn't open | Check Docker Desktop is running, then go to http://localhost:8080. |
+| The page doesn't open, or says "The app isn't answering" | Check Docker Desktop is running, then go to http://localhost:8080. |
+| A lab doesn't start | The page says what went wrong and what to do. Still stuck? Click **Copy details** and paste it in [an issue](https://github.com/NetworkIncidents/netincidentLAB/issues). |
+| "That may not be enough" memory | Destroy the labs you aren't using, close other programs, or give Docker more memory (Docker Desktop: Settings → Resources). |
 
 ## Is it safe?
 
 Network Incidents Lab only listens on **your own computer** (localhost), so nobody else on your network can open it. The lab devices run with limited permissions and no access to your home network. Network Incidents Lab itself needs full control of Docker to build the labs, which is why it stays private to your computer.
+
+Once a day, the app asks GitHub for the newest version number, so it can tell you about updates. Nothing about you or your labs is sent. To turn that off, set `NETINCIDENTLAB_NO_UPDATE_CHECK` to `1` before the install command.
 
 ---
 

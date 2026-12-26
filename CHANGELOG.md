@@ -5,6 +5,8 @@ What changed in each version of Network Incidents Lab. To update, run the
 
 ## Unreleased
 
+- **Setup checks:** the installer looks at your whole computer first, then lists what's missing (WSL, virtualisation,
+  Docker…) and how to fix it, in order. Updating keeps the port you chose.
 - **When something fails, the app says why:** what went wrong in plain words and what to do about it, instead of
   "see the job log". It also tells you when Docker has stopped, and reconnects by itself.
 - **Memory:** each lab shows how much memory it needs, and you get a warning before starting one that may not fit.
