@@ -1,0 +1,25 @@
+# Changelog
+
+What changed in each version of Network Incidents Lab. To update, run the
+[install command](docs/install.md#update-stop-remove) again: your labs are kept.
+
+## Unreleased
+
+- **More room:** the side panel runs the full height of the window, with the consoles under the diagram.
+
+## 0.1.0 (2026-12-15)
+
+The first release: real routers, switches and firewalls running on your own computer, every packet
+animated between them, and incidents to practice troubleshooting.
+
+- **Incidents:** a support ticket, a quietly broken network, a timer, hints, and **Check my fix**, which tests the outcome.
+- **Consoles in the browser:** FRR routers that also accept common exam-style commands, a Classic CLI option,
+  switch and firewall consoles, and a PC console for hosts (`ipconfig`, `ping`, `tracert`, `nslookup`).
+- **Packet animation:** every packet drawn along the cables; pause and step through them; click one to see its
+  headers layer by layer, with beginner notes.
+- **Lab builder:** draw routers, switches, firewalls, hosts and an Internet connection; addresses, VLANs, OSPF,
+  DHCP, NAT and VPNs are filled in.
+- **Cable actions:** unplug a cable, slow it down or make it lossy; record a device's traffic for Wireshark.
+- **Firewall panel:** zones, rules, NAT and VPNs in a window, running the same commands as the console.
+- **Import labs** from [github.com/NetworkIncidents/labs](https://github.com/NetworkIncidents/labs) by pasting a link.
+- **Labs included:** OSPF Triangle, Small office and Two offices, with 11 incidents between them.
