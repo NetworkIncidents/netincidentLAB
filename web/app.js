@@ -86,8 +86,13 @@ const state = {
 
 // ---------- API ----------
 async function api(path, opts) {
-  const r = await fetch(path, opts);
-  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+  let r;
+  try {
+    r = await fetch(path, opts);
+  } catch (_) {  // no answer at all: Docker stopped, or the app is restarting
+    throw Object.assign(new Error("The app isn't answering. Is Docker running?"), { offline: true });
+  }
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || `the app answered with an error (${r.status})`);
   return r.json();
 }
 const wsUrl = (p) => `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${p}`;
@@ -96,6 +101,7 @@ const wsUrl = (p) => `${location.protocol === "https:" ? "wss" : "ws"}://${locat
 async function boot() {
   const health = await api("/api/health").catch(() => ({}));
   $("demoBadge").hidden = !health.demo;
+  state.version = health.version || "";
 
   buildFilters();
   $("labSelect").onchange = () => loadLab($("labSelect").value);
@@ -131,6 +137,7 @@ async function boot() {
   window.addEventListener("blur", hideMenu);
   $("topo").addEventListener("contextmenu", (e) => e.preventDefault());
   initWelcome();
+  checkForUpdate();
 }
 
 // Fill the lab dropdown and open `selectId` (or the current / first lab).
@@ -155,10 +162,35 @@ async function refreshLabs(selectId) {
   }
 }
 
+const LAB_BUTTONS = ["deployBtn", "destroyBtn", "captureBtn", "editLabBtn", "exportBtn"];
+
+// A lab with a mistake in its files: say what it is, and leave the rest of the app usable.
+function cantOpen(id, e) {
+  state.lab = null;
+  state.incident = null;
+  state.incidentList = [];
+  $("topo").innerHTML = "";
+  $("labTitle").textContent = `${id}: this lab can't be opened`;
+  $("labDesc").textContent = e.message;
+  $("labObjectives").innerHTML = "";
+  for (const p of ["labNote", "labExam", "labMemory"]) $(p).hidden = true;
+  $("jobStatus").textContent = "";
+  LAB_BUTTONS.forEach((b) => { $(b).disabled = true; });
+  renderIncident();
+}
+
 async function loadLab(id) {
   stopCapture();
   hidePacket();
-  state.lab = await api(`/api/labs/${id}`);
+  clearInterval(state.pollTimer);
+  state.memory = null;
+  renderTrouble(null);
+  try {
+    state.lab = await api(`/api/labs/${id}`);
+  } catch (e) {
+    return cantOpen(id, e);
+  }
+  LAB_BUTTONS.forEach((b) => { $(b).disabled = false; });
   try { localStorage.setItem("pl.lab", id); } catch (_) {}
   const lab = state.lab;
   $("editLabBtn").textContent = lab.builder ? "Edit lab" : "Edit a copy";
@@ -177,7 +209,6 @@ async function loadLab(id) {
   $("labExam").hidden = !np.length;
   layout(lab.nodes);
   render();
-  clearInterval(state.pollTimer);
   await loadIncidents();
   pollStatus();
   state.pollTimer = setInterval(() => { pollStatus(); pollIncident(); }, 2000);
@@ -593,9 +624,13 @@ async function pollStatus() {
     const job = s.job;
     const disc = s.disconnected || [];
     renderDisconnected(disc);
+    state.memory = s.memory || null;
+    renderMemory(state.memory);
+    renderTrouble(job);
+    contact(true);
     let txt = `${up}/${state.lab.nodes.length} nodes running` + (disc.length ? " · cables disconnected" : "");
-    if (job && job.state === "running") txt = `${job.action}ing…`;
-    else if (job && job.state === "failed") txt = `${job.action} failed — see job log`;
+    if (job && job.state === "running") txt = job.action === "incident" ? "starting the incident…" : `${job.action}ing…`;
+    else if (job && job.state === "failed") txt = `${job.action} failed`;
     $("jobStatus").textContent = txt;
     if (job) {
       const pre = $("jobLog");
@@ -606,7 +641,8 @@ async function pollStatus() {
     $("deployBtn").disabled = $("destroyBtn").disabled = !!(job && job.state === "running");
     refreshCables();  // a redeploy or Docker restart gives fresh cables
   } catch (e) {
-    $("jobStatus").textContent = `status error: ${e.message}`;
+    $("jobStatus").textContent = e.offline ? "not connected" : e.message;
+    if (e.offline) contact(false);
   }
 }
 
@@ -639,10 +675,11 @@ function renderDisconnected(disc) {
 async function labAction(action) {
   if (state.incident && state.incident.state === "live" &&
       !confirm(`This ends the current incident. ${action} anyway?`)) return;
+  if (action === "deploy" && !memoryOk()) return;
   if (action === "destroy") stopCapture();
   try {
     await api(`/api/labs/${state.lab.id}/${action}`, { method: "POST" });
-    document.querySelector("details.panel").open = true;
+    $("jobPanel").open = true;
   } catch (e) {
     alertLine(e.message);
   }
@@ -895,10 +932,12 @@ function renderIncident() {
     <div class="ticket">${esc(inc.ticket.trim())}</div>`;
 
   if (inc.state === "starting") {
-    html += `<p class="muted"><span class="spin">◐</span> Deploying a clean lab, waiting for OSPF to converge, then breaking something… (watch the job log)</p>`;
+    html += `<p class="muted"><span class="spin">◐</span> Deploying a clean lab, waiting until its network is healthy, then breaking something… (the job log shows each step)</p>`;
   } else if (inc.state === "failed") {
-    html += `<div class="banner lose">Couldn't start this incident. Check the job log.</div>
-      <div class="inc-actions"><button data-act="stop">Back to incidents</button></div>`;
+    const job = state.failedJob && state.failedJob.action === "incident" ? state.failedJob : null;
+    html += `<div class="banner lose">${esc(job ? job.problem.title : "This incident couldn't start.")}</div>
+      ${job ? `<div class="trouble">${troubleHtml(job)}${TROUBLE_BUTTONS}</div>` : ""}
+      <div class="inc-actions"><button class="primary" data-act="restart">Try again</button><button data-act="stop">Back to incidents</button></div>`;
   } else {
     if (inc.state === "solved") {
       html += `<div class="banner win">✔ Resolved in ${fmtTime(inc.solved_at - inc.live_at)} · ${inc.hints.length} hint${inc.hints.length === 1 ? "" : "s"} · ${inc.attempts} check${inc.attempts === 1 ? "" : "s"}</div>`;
@@ -926,6 +965,7 @@ function renderIncident() {
   }
   body.innerHTML = html;
   body.querySelectorAll("[data-act]").forEach((b) => (b.onclick = () => incidentAction(b.dataset.act, b)));
+  if (body.querySelector(".trouble")) wireTrouble(body, state.failedJob);
   tickTimer();
 }
 
@@ -938,11 +978,12 @@ function tickTimer() {
 }
 
 async function startIncident(id) {
+  if (!memoryOk()) return;
   stopCapture();
   $("packetLog").innerHTML = "";
   try {
     state.incident = await api(`/api/labs/${state.lab.id}/incidents/${id}/start`, { method: "POST" });
-    document.querySelector("details.panel").open = true;
+    $("jobPanel").open = true;
   } catch (e) {
     alertLine(e.message);
   }
@@ -970,7 +1011,7 @@ function esc(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
 
-boot();
+document.addEventListener("DOMContentLoaded", boot);  // once every script is loaded
 
 // ---------- packet details (click a packet) ----------
 // What each layer is for, in one line: the panel's way of teaching the stack.

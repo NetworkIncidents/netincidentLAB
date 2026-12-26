@@ -6,6 +6,18 @@
 
 const WELCOMED = "pl.welcomed";
 const MORE_LABS = "https://github.com/NetworkIncidents/labs";  // one lab per Network Incidents video
+const REPO = "https://github.com/NetworkIncidents/netincidentLAB/blob/main";
+const CHANGELOG = `${REPO}/CHANGELOG.md`;
+const UPDATE_HELP = `${REPO}/docs/install.md#update-stop-remove`;
+
+// The image's version (state.version, from /api/health): "0.1.0" is a release, "edge-abc1234" was built
+// from the newest code on GitHub, "dev" (or nothing) was built on this PC from the source.
+function versionInfo(v) {
+  v = v || "";
+  if (/^\d+\.\d+\.\d+/.test(v)) return { short: `v${v}`, long: `Version ${v}`, installed: true };
+  if (v.startsWith("edge")) return { short: "edge", long: `Test build ${v}: the newest code, not a release yet`, installed: true };
+  return { short: "dev", long: "Built from the source on this PC, not a release", installed: false };
+}
 
 function pathLabs() {
   return (state.labs || []).filter((l) => l.welcome).sort((a, b) => (a.welcome.order || 99) - (b.welcome.order || 99));
@@ -16,6 +28,7 @@ function showWelcome() {
   const first = path[0];
   const others = (state.labs || []).length - path.length;
   const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+  const vi = versionInfo(state.version);
   $("welcomeBody").innerHTML = `
     <p class="lead">Real network devices, running on this PC. You use them like the real thing: open a
       device's console, watch every packet move between them, and fix what breaks.</p>
@@ -44,12 +57,16 @@ function showWelcome() {
       Open one there, copy the link from your address bar, then <b>⬆ Import</b> and paste it.</p>
     <p class="muted small">${others > 0 ? `Plus ${plural(others, "more lab")} in the list at the top. ` : ""}
       <b>＋ New lab</b> draws your own: add devices, connect them, and the addresses are filled in for you.
-      Right-click a device for more (capture just that device, record for Wireshark, a firewall's panel).</p>`;
+      Right-click a device for more (capture just that device, record for Wireshark, a firewall's panel).</p>
+    <p class="small wl-version">${state.update ? `<b>Version ${esc(state.update.latest)} is out.</b> <button type="button" class="link" id="wlUpdate">How to update</button> · ` : ""}${esc(vi.long)} ·
+      <a href="${CHANGELOG}" target="_blank" rel="noopener">What's new</a>${vi.installed && !state.update ? ` ·
+      <a href="${UPDATE_HELP}" target="_blank" rel="noopener">How to update</a>` : ""}</p>`;
   $("welcomeBody").querySelectorAll(".wl-open").forEach((b) => (b.onclick = async () => {
     $("welcomeDlg").close();
     if (!state.lab || state.lab.id !== b.dataset.lab) await refreshLabs(b.dataset.lab);
     nudgeDeploy();
   }));
+  if ($("wlUpdate")) $("wlUpdate").onclick = showUpdate;
   const dlg = $("welcomeDlg");
   if (!dlg.open) dlg.showModal();
   try { localStorage.setItem(WELCOMED, "1"); } catch (_) {}  // opens by itself once; "Start here" brings it back
@@ -66,6 +83,10 @@ function nudgeDeploy() {
 }
 
 function initWelcome() {
+  const vi = versionInfo(state.version), tag = $("appVersion");
+  tag.textContent = vi.short;
+  tag.title = `Network Incidents Lab: ${vi.long.charAt(0).toLowerCase()}${vi.long.slice(1)}. Start here has what's new.`;
+  tag.hidden = false;
   $("welcomeBtn").onclick = showWelcome;
   let seen = false;
   try { seen = !!localStorage.getItem(WELCOMED); } catch (_) {}

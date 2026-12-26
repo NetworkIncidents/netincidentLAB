@@ -10,7 +10,8 @@
 </head>
 <body>
   <header>
-    <div class="brand" title="Network Incidents Lab">Network Incidents<span> Lab</span></div>
+    <div class="brand" title="Network Incidents Lab">Network Incidents<span> Lab</span><small id="appVersion" hidden></small></div>
+    <button id="updateBtn" class="update-pill" hidden></button>
     <select id="labSelect" aria-label="Lab"></select>
     <button id="deployBtn" class="primary">Deploy</button>
     <button id="destroyBtn">Destroy</button>
@@ -36,7 +37,12 @@
         <label class="muted">Speed <input id="speed" type="range" min="0.25" max="3" step="0.25" value="1"></label>
       </div>
       <div id="recBar" hidden></div>
-      <div id="discBanner" class="disc-banner" role="alert" hidden></div>
+      <div id="banners">
+        <div id="lostBanner" class="note-banner bad" role="alert" hidden><b>⚠ The app isn't answering.</b>
+          Docker may have stopped, or the app is restarting. Check that Docker is running: this page reconnects by itself.</div>
+        <div id="troubleBanner" class="note-banner bad" role="alert" hidden></div>
+        <div id="discBanner" class="note-banner" role="alert" hidden></div>
+      </div>
       <div id="builderBar" class="building-only">
         <button id="bAddRouter">＋ Router</button>
         <button id="bAddSwitch">＋ Switch</button>
@@ -103,6 +109,7 @@
       <div class="panel" id="labPanel">
         <h2 id="labTitle">—</h2>
         <p id="labDesc" class="muted"></p>
+        <p id="labMemory" class="lab-mem small muted" hidden></p>
         <ol id="labObjectives"></ol>
         <p id="labNote" class="lab-note" hidden></p>
         <p id="labExam" class="lab-exam small" hidden title="CompTIA Network+ exam objectives this lab practices. Not affiliated with or endorsed by CompTIA."></p>
@@ -119,7 +126,7 @@
         <h3>Packets <span id="capScope"></span> <button id="clearLog" class="link">clear</button></h3>
         <ul id="packetLog"></ul>
       </div>
-      <details class="panel">
+      <details class="panel" id="jobPanel">
         <summary>Job log</summary>
         <pre id="jobLog"></pre>
       </details>
@@ -162,6 +169,13 @@
     </form>
   </dialog>
 
+  <dialog id="updateDlg">
+    <form method="dialog">
+      <div id="updateBody"></div>
+      <div class="inc-actions"><button value="close">Close</button></div>
+    </form>
+  </dialog>
+
   <script src="vendor/xterm.js"></script>
   <script src="vendor/addon-fit.js"></script>
   <script src="app.js"></script>
@@ -169,5 +183,6 @@
   <script src="labio.js"></script>
   <script src="firewall.js"></script>
   <script src="welcome.js"></script>
+  <script src="notices.js"></script>
 </body>
 </html>

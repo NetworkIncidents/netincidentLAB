@@ -6,9 +6,10 @@ import hashlib
 import json
 import os
 import time
+import traceback
 from pathlib import Path
 
-from . import labs
+from . import labs, trouble
 
 DEMO = os.environ.get("OPT_DEMO") == "1"
 
@@ -49,9 +50,12 @@ def run_job(lab_id: str, action: str, work) -> dict:
     async def runner():
         try:
             ok = await work(job)
-        except Exception as e:  # surface, don't swallow
-            job_log(job, f"error: {e!r}")
+        except Exception as e:  # say so in the log; the details are for the server log
+            traceback.print_exc()
+            job_log(job, f"unexpected error inside the app: {type(e).__name__}: {e}")
             ok = False
+        if not ok:  # what the UI shows: {"title", "fix"} in plain words
+            job["problem"] = trouble.explain(action, job["log"])
         job["state"] = "done" if ok else "failed"
 
     asyncio.create_task(runner())
@@ -114,10 +118,6 @@ async def ensure_images(job: dict, lab_id: str) -> bool:
     return True
 
 
-async def containerlab(job: dict, lab_id: str, action: str, topology_path: str) -> bool:
-    """Run `containerlab deploy|destroy`, streaming output into the job log."""
-    extra = {"deploy": ["--reconfigure"], "destroy": ["--cleanup"]}[action]
-    if DEMO:
 LAB_NETWORK = "clab"  # containerlab's own Docker network (only an Internet device is on it)
 
 
@@ -144,6 +144,10 @@ async def ensure_network() -> None:
               LAB_NETWORK)
 
 
+async def containerlab(job: dict, lab_id: str, action: str, topology_path: str) -> bool:
+    """Run `containerlab deploy|destroy`, streaming output into the job log."""
+    extra = {"deploy": ["--reconfigure"], "destroy": ["--cleanup"]}[action]
+    if DEMO:
         for line in (f"[demo] containerlab {action} -t {topology_path}", "[demo] done"):
             job_log(job, line)
             await asyncio.sleep(1)
@@ -151,12 +155,12 @@ async def ensure_network() -> None:
         return True
     if action == "deploy" and not await ensure_images(job, lab_id):
         return False
+    if action == "deploy":
+        await ensure_network()
     ok = await _stream(job, "containerlab", action, "-t", topology_path, *extra)
     if ok and action == "deploy":
         from . import reconnect  # (it imports this module)
         try:
-    if action == "deploy":
-        await ensure_network()
             await reconnect.remember(labs.get_lab(lab_id))  # so a later restart is noticed
         except labs.LabNotFound:
             pass
@@ -276,3 +280,11 @@ async def container_pid(container: str) -> int | None:
     except ValueError:
         return None
     return pid or None
+
+
+async def running_labs(except_for: str = "") -> list[str]:
+    """Names of the labs with running devices (any lab on this Docker, not only ours)."""
+    if DEMO:
+        return []
+    rc, out = await run("docker", "ps", "--filter", "label=containerlab", "--format", '{{.Label "containerlab"}}')
+    return sorted({l.strip() for l in out.splitlines() if l.strip()} - {except_for}) if rc == 0 else []

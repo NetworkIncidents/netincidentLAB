@@ -18,6 +18,7 @@ header button, header #jobStatus { white-space: nowrap; }
 .brand::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); margin-right: 7px; vertical-align: 1px; }
 .brand span { color: var(--accent); }
 .brand small { font: 600 10px/1 var(--display); letter-spacing: .8px; color: var(--muted); text-transform: uppercase; margin-left: 8px; }
+.brand #appVersion { text-transform: none; letter-spacing: .2px; font-weight: 500; cursor: default; }
 #nodeLook { padding: 3px 6px; font-size: 12px; margin-left: 4px; }
 .spacer { flex: 1; }
 .badge { background: var(--accent); color: var(--accent-ink); padding: 2px 8px; border-radius: 4px; font-size: 11px; font-weight: 700; }
@@ -114,11 +115,28 @@ details summary { cursor: pointer; color: var(--muted); font-size: 12px; text-tr
 #recBar button { padding: 3px 8px; font-size: 12px; }
 @keyframes blink { 50% { opacity: .2; } }
 .node.rec .body { stroke: var(--bad); stroke-dasharray: 5 3; }
-/* lab whose cables went missing */
-.disc-banner { position: absolute; left: 12px; right: 12px; top: 34px; z-index: 5; background: #2a1606;
-  border: 1px solid #b45309; border-radius: 8px; padding: 10px 12px; font-size: 13px; color: #fde68a; }
-.disc-banner b { color: #fbbf24; }
-.disc-banner button { margin-left: 8px; }
+/* notices over the canvas (web/notices.js; cables went missing: app.js) */
+#banners { position: absolute; left: 12px; right: 12px; top: 34px; z-index: 7; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+.note-banner { pointer-events: auto; background: #2a1606; border: 1px solid #b45309; border-radius: 8px; padding: 10px 12px; font-size: 13px; color: #fde68a; }
+.note-banner b { color: #fbbf24; }
+#discBanner button { margin-left: 8px; }
+.note-banner.bad { background: #2a1113; border-color: #a33a3d; color: #f6d5d5; }
+.note-banner.bad b { color: #ff9d9d; }
+.note-banner a, .trouble a { color: var(--link); overflow-wrap: anywhere; }
+.note-banner code, .trouble code { background: rgba(0,0,0,.35); padding: 0 4px; border-radius: 3px; font: 12px var(--mono); }
+.note-banner ul, .trouble ul { margin: 6px 0 8px; padding-left: 18px; }
+.note-banner .x { float: right; font-size: 16px; color: inherit; }
+.trouble { font-size: 12.5px; color: var(--text); }
+.lab-mem { margin: 0 0 6px; }
+.lab-mem.low { color: #fcd34d; }
+/* a newer version is out */
+.update-pill { background: none; border-color: var(--accent); color: var(--accent-hi); border-radius: 12px; padding: 2px 10px; font-size: 12px; font-weight: 600; }
+#updateDlg { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 10px;
+  width: min(620px, calc(100vw - 32px)); padding: 14px 18px; }
+#updateDlg::backdrop { background: rgba(0,0,0,.6); }
+#updateDlg h2 { margin: 0 0 6px; font-size: 16px; }
+#updateDlg a { color: var(--link); }
+#updateDlg .up-os { margin: 10px 0 3px; color: var(--muted); }
 .link-line.cut { stroke: var(--bad) !important; stroke-dasharray: 3 6; opacity: .7; }
 .node.disc .body { stroke: #f59e0b; stroke-dasharray: 3 3; }
 
@@ -127,7 +145,7 @@ details summary { cursor: pointer; color: var(--muted); font-size: 12px; text-tr
 body.building main { grid-template: "canvas side" minmax(0, 1fr) / minmax(0, 1fr) 340px; }
 body.building .building-only { display: revert; }
 body.building #builderBar { display: flex; }
-body.building #simBar, body.building #recBar, body.building #discBanner, body.building .hint, body.building .not-building,
+body.building #simBar, body.building #recBar, body.building #banners, body.building .hint, body.building .not-building,
 body.building #deployBtn, body.building #destroyBtn, body.building #labSelect, body.building #jobStatus,
 body.building #consoles,
 body.building aside > .panel:not(#builderPanel) { display: none !important; }
@@ -289,6 +307,7 @@ body.building .pk-panel { display: none; }
 .wl-level { font: 700 10px var(--display); text-transform: uppercase; letter-spacing: .7px; color: var(--accent-ink);
   background: var(--accent); border-radius: 4px; padding: 2px 6px; }
 #welcomeDlg > form > .muted.small, #welcomeBody > .muted.small { margin: 12px 0 0; font-size: 12.5px; }
+#welcomeBody > .wl-version { margin: 14px 0 0; padding-top: 10px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
 /* "click Deploy" pointer after Start here */
 #deployBtn.nudge { animation: nudge 1.4s ease-in-out infinite; }
 /* builder: a new device's settings, so they're noticed (3 pulses) */

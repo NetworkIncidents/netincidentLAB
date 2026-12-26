@@ -74,7 +74,12 @@ def list_for(lab: dict) -> list[dict]:
     out = []
     if d.is_dir():
         for p in sorted(d.glob("*.yml")):
-            inc = yaml.safe_load(p.read_text()) or {}
+            try:
+                inc = yaml.safe_load(p.read_text()) or {}
+                inc.get("title")
+            except (yaml.YAMLError, AttributeError, OSError) as e:
+                print(f"[incident] skipped {p}: {e}")
+                continue
             out.append({
                 "id": p.stem,
                 "title": inc.get("title", p.stem),

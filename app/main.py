@@ -6,30 +6,57 @@ import sys
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import builder, cables, clab, decode, fwpanel, incidents, labfetch, labio, labs, pcap, reconnect
+from . import (builder, cables, clab, decode, fwpanel, incidents, labfetch, labio, labs, memory, pcap,
+               reconnect, updates)
 from .capture import manager
 from .console import bridge
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 
-app = FastAPI(title="Network Incidents Lab")
+
+def _version() -> str:
+    """The image's version: "0.1.0" (a release), "edge-abc1234" (built from main), "dev" (built locally)."""
+    try:
+        return (Path(__file__).resolve().parent.parent / "VERSION").read_text().strip() or "dev"
+    except OSError:
+        return "dev"
+
+
+VERSION = _version()
+
+app = FastAPI(title="Network Incidents Lab", version=VERSION)
 
 
 def _lab(lab_id: str) -> dict:
     try:
         return labs.get_lab(lab_id)
+    except labs.LabBroken as e:
+        raise HTTPException(422, str(e))
     except labs.LabNotFound:
         raise HTTPException(404, "lab not found")
+
+
+@app.exception_handler(Exception)
+async def unexpected(request: Request, exc: Exception):
+    """A bug, not the learner's fault: say so in words (the server log gets the traceback)."""
+    return JSONResponse({"detail": "Something went wrong inside the app. Try again; if it keeps happening, "
+                                   "its log has the details: docker logs netincidentlab"}, status_code=500)
 
 
 @app.get("/api/health")
 async def health():
     rc, out = await clab.run("containerlab", "version")
-    return {"demo": clab.DEMO, "labs_dir": str(labs.LABS_DIR),
+    return {"version": VERSION, "demo": clab.DEMO, "labs_dir": str(labs.LABS_DIR),
             "containerlab": out.strip() if rc == 0 else None}
+
+
+@app.get("/api/update")
+async def update():
+    """Is a newer release out? (app/updates.py: asks GitHub at most once a day)"""
+    return await updates.state(VERSION)
 
 
 @app.get("/api/labs")
@@ -48,7 +75,10 @@ async def status(lab_id: str):
     states = await clab.node_states(lab)
     job = clab.jobs.get(lab_id)
     busy = bool(job and job.get("state") == "running")  # cables come and go mid-deploy
-    return {"nodes": states, "job": job, "recording": pcap.status(lab_id),
+    mem = memory.for_lab(lab, states)
+    if mem["low"]:  # what could be destroyed to make room
+        mem["running"] = await clab.running_labs(except_for=lab["name"])
+    return {"nodes": states, "job": job, "recording": pcap.status(lab_id), "memory": mem,
             # running devices whose cables are gone (Docker/PC restarted): "r1:eth1", …
             "disconnected": [] if busy else await clab.missing_links(lab, states)}
 

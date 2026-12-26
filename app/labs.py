@@ -33,6 +33,25 @@ class LabNotFound(Exception):
     pass
 
 
+class LabBroken(LabNotFound):
+    """The lab's own files have a mistake. str() says where, in plain words."""
+
+
+def _yaml(p: Path) -> dict:
+    """A YAML file that should hold a mapping, or LabBroken."""
+    try:
+        data = yaml.safe_load(p.read_text())
+    except yaml.YAMLError as e:
+        mark = getattr(e, "problem_mark", None)
+        raise LabBroken(f"{p.name} has a mistake" + (f" near line {mark.line + 1}" if mark else "")
+                        + ". Fix that line, or import the lab again.")
+    except (OSError, UnicodeDecodeError):
+        raise LabBroken(f"{p.name} can't be read. Import the lab again.")
+    if data is not None and not isinstance(data, dict):
+        raise LabBroken(f"{p.name} isn't a lab file. Import the lab again.")
+    return data or {}
+
+
 def _find_topology(d: Path) -> Path | None:
     if not d.is_dir():
         return None
@@ -43,7 +62,7 @@ def _find_topology(d: Path) -> Path | None:
 def _load_meta(d: Path) -> dict:
     p = d / "lab.yml"
     if p.exists():
-        return yaml.safe_load(p.read_text()) or {}
+        return _yaml(p)
     return {}
 
 
@@ -53,7 +72,10 @@ def list_labs() -> list[dict]:
         return out
     for d in sorted(LABS_DIR.iterdir()):
         if _find_topology(d):
-            meta = _load_meta(d)
+            try:
+                meta = _load_meta(d)
+            except LabBroken as e:  # still listed: opening it says what is wrong
+                meta = {"description": str(e)}
             welcome = meta.get("welcome") if isinstance(meta.get("welcome"), dict) else None
             out.append(
                 {
@@ -135,11 +157,18 @@ def get_lab(lab_id: str) -> dict:
 
 def get_lab_from(d: Path, lab_id: str) -> dict:
     """Parse the lab in folder `d` (also used to preview an import before it's a lab)."""
+    try:
+        return _parse_lab(d, lab_id)
+    except (AttributeError, TypeError, KeyError, ValueError):  # valid YAML, but not shaped like a lab
+        raise LabBroken("This lab's topology file isn't in the shape containerlab expects. Import the lab again.")
+
+
+def _parse_lab(d: Path, lab_id: str) -> dict:
     topo_path = _find_topology(d)
     if not topo_path:
         raise LabNotFound(lab_id)
 
-    topo = yaml.safe_load(topo_path.read_text()) or {}
+    topo = _yaml(topo_path)
     lab_name = topo.get("name", lab_id)
     prefix = topo.get("prefix")
     t = topo.get("topology", {}) or {}

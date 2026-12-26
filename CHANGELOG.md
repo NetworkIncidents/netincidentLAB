@@ -5,6 +5,10 @@ What changed in each version of Network Incidents Lab. To update, run the
 
 ## Unreleased
 
+- **When something fails, the app says why:** what went wrong in plain words and what to do about it, instead of
+  "see the job log". It also tells you when Docker has stopped, and reconnects by itself.
+- **Memory:** each lab shows how much memory it needs, and you get a warning before starting one that may not fit.
+- **Updates:** the app shows its version next to its name, and tells you when a newer one is out.
 - **More room:** the side panel runs the full height of the window, with the consoles under the diagram.
 - Fixed: with Docker 28 or older, no lab would start.
 
