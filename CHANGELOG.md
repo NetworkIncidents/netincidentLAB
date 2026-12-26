@@ -6,6 +6,7 @@ What changed in each version of Network Incidents Lab. To update, run the
 ## Unreleased
 
 - **More room:** the side panel runs the full height of the window, with the consoles under the diagram.
+- Fixed: with Docker 28 or older, no lab would start.
 
 ## 0.1.0 (2026-12-15)
 

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import os
 import time
 from pathlib import Path
@@ -117,6 +118,32 @@ async def containerlab(job: dict, lab_id: str, action: str, topology_path: str) 
     """Run `containerlab deploy|destroy`, streaming output into the job log."""
     extra = {"deploy": ["--reconfigure"], "destroy": ["--cleanup"]}[action]
     if DEMO:
+LAB_NETWORK = "clab"  # containerlab's own Docker network (only an Internet device is on it)
+
+
+async def ensure_network() -> None:
+    """Docker before version 29 doesn't tell the gateway it picked for a network.
+    containerlab then looks at the bridge itself, which it can't see from this container (only under
+    host networking), and no lab deploys. So on those, create the network here with the gateway spelled out."""
+    rc, out = await run("docker", "network", "inspect", LAB_NETWORK, "--format", "{{json .}}")
+    if rc == 0:
+        try:
+            net = json.loads(out)
+        except ValueError:
+            return
+        if (any(c.get("Gateway") for c in (net.get("IPAM") or {}).get("Config") or []) or net.get("Containers")
+                or Path(f"/sys/class/net/br-{net['Id'][:12]}").exists()):
+            return
+        await run("docker", "network", "rm", LAB_NETWORK)
+    else:
+        rc, version = await run("docker", "version", "--format", "{{.Server.Version}}")
+        major = version.split(".")[0]
+        if rc != 0 or not major.isdigit() or int(major) >= 29:
+            return  # containerlab makes it itself
+    await run("docker", "network", "create", "--subnet", "172.20.20.0/24", "--gateway", "172.20.20.1",
+              LAB_NETWORK)
+
+
         for line in (f"[demo] containerlab {action} -t {topology_path}", "[demo] done"):
             job_log(job, line)
             await asyncio.sleep(1)
@@ -128,6 +155,8 @@ async def containerlab(job: dict, lab_id: str, action: str, topology_path: str) 
     if ok and action == "deploy":
         from . import reconnect  # (it imports this module)
         try:
+    if action == "deploy":
+        await ensure_network()
             await reconnect.remember(labs.get_lab(lab_id))  # so a later restart is noticed
         except labs.LabNotFound:
             pass
