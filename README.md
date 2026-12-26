@@ -122,6 +122,8 @@ Pick **OSPF Triangle**, click **Deploy** (the first run pulls the images), wait 
 
 **UI work without containerlab:** uncomment `OPT_DEMO: "1"` in `docker-compose.yml`, or run `OPT_DEMO=1 python -m app` locally. You get synthetic packets, and the consoles open a local shell. In demo mode an incident counts as "fixed" once you run `touch /tmp/opt-demo-fixed-<lab>` in any console.
 
+**Tests:** GitHub runs all of them before each build. To run them yourself, start the app on a machine with no labs running, then `docker exec netincidentlab python3 tests/run_all.py` (add `quick` for the ones that need no lab).
+
 ### Windows setup (Docker Desktop, recommended)
 Do these **in this order**. Installing Docker Desktop before WSL fails on a fresh PC.
 

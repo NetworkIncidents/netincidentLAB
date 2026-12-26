@@ -1,0 +1,102 @@
+# Spoilers! The real fix for every built-in incident, and the shortcuts its check must
+# refuse. tests/run_all.py plays these through before each release.
+#
+#   fix:        what a learner who found the cause would do
+#   shortcuts:  half fixes and cheats, tried first:
+#     do / undo     commands, before and after
+#     only_fails    this one check must be the only one failing (the network works again,
+#                   but the fix isn't acceptable). Without it: the incident just must not pass.
+
+ospf-triangle:
+  server-gateway:
+    fix:
+      - { node: h2, cmd: ip route replace default via 10.3.3.1 }
+
+  passive-cleanup:
+    shortcuts:
+      - name: un-passive every interface, the host-facing one too
+        only_fails: the host-facing link stays passive
+        do:
+          - { node: r1, cmd: 'vtysh -c "conf t" -c "interface eth1" -c "no ip ospf passive" -c "interface eth2" -c "no ip ospf passive" -c "interface eth3" -c "no ip ospf passive"' }
+    fix:
+      - { node: r1, cmd: 'vtysh -c "conf t" -c "interface eth3" -c "ip ospf passive"' }
+
+  slow-link:
+    shortcuts:
+      - name: steer only one direction off the slow line
+        do:
+          - { node: r1, cmd: 'vtysh -c "conf t" -c "interface eth2" -c "ip ospf cost 100"' }
+    fix:
+      - { node: r3, cmd: 'vtysh -c "conf t" -c "interface eth2" -c "ip ospf cost 100"' }
+
+  lossy-link:
+    shortcuts:
+      - name: steer only the requests off the lossy line
+        do:
+          - { node: r1, cmd: 'vtysh -c "conf t" -c "interface eth2" -c "ip ospf cost 100"' }
+    fix:
+      - { node: r3, cmd: 'vtysh -c "conf t" -c "interface eth2" -c "ip ospf cost 100"' }
+
+  hello-mismatch:
+    fix:
+      - { node: r3, cmd: 'vtysh -c "conf t" -c "interface eth1" -c "no ip ospf hello-interval"' }
+
+small-office:
+  no-internet:
+    shortcuts:
+      - name: add a route on the ISP's router
+        only_fails: the office leaves through fw's address
+        do:
+          - { node: isp, cmd: ip route add 10.0.0.0/8 via 100.64.1.2 }
+        undo:
+          - { node: isp, cmd: ip route del 10.0.0.0/8 }
+    fix:
+      - { node: fw, cmd: 'firewall -c "conf t" -c "nat masquerade outside"' }
+
+  dns-down:
+    shortcuts:
+      - name: allow everything
+        only_fails: the office still sits behind the firewall
+        do:
+          - { node: fw, cmd: 'firewall -c "conf t" -c "rule 1 allow any from any to any"' }
+        undo:
+          - { node: fw, cmd: 'firewall -c "conf t" -c "no rule 1"' }
+    fix:
+      - { node: fw, cmd: 'firewall -c "conf t" -c "no rule 5"' }
+
+  web-unreachable:
+    shortcuts:
+      - name: open the whole DMZ to the outside
+        only_fails: the DMZ is still closed to everything else
+        do:
+          - { node: fw, cmd: 'firewall -c "conf t" -c "rule 29 allow any from outside to dmz"' }
+        undo:
+          - { node: fw, cmd: 'firewall -c "conf t" -c "no rule 29"' }
+    fix:
+      - { node: fw, cmd: 'firewall -c "conf t" -c "rule 30 allow tcp from outside to dmz port 80"' }
+
+two-offices:
+  vpn-key:
+    shortcuts:
+      - name: route the private networks over the internet
+        do:
+          - { node: isp, cmd: ip route add 10.1.1.0/24 via 100.64.1.2 && ip route add 10.2.1.0/24 via 100.64.2.2 }
+        undo:
+          - { node: isp, cmd: ip route del 10.1.1.0/24 && ip route del 10.2.1.0/24 }
+    fix:
+      - { node: br-fw, cmd: 'firewall -c "conf t" -c "vpn peer hq" -c "pre-shared-key Two-Offices-2026"' }
+
+  vpn-nat:
+    shortcuts:
+      - name: turn off NAT altogether
+        only_fails: HQ still reaches the internet
+        do:
+          - { node: hq-fw, cmd: 'firewall -c "conf t" -c "no nat masquerade outside" && conntrack -F' }
+        undo:
+          - { node: hq-fw, cmd: 'firewall -c "conf t" -c "nat masquerade outside" && conntrack -F' }
+    fix:
+      - { node: hq-fw, cmd: 'firewall -c "conf t" -c "nat exempt vpn"' }
+
+  vpn-networks:
+    fix:
+      - { node: br-fw, cmd: 'firewall -c "conf t" -c "vpn peer hq" -c "no local-network 10.1.2.0/24" -c "local-network 10.2.1.0/24"' }
