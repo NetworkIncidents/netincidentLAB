@@ -1,18 +1,21 @@
 # Tests Network Incidents Lab, then builds the ready-made image that the install scripts download:
 #   ghcr.io/networkincidents/netincidentlab
 #
-#   - push to main      -> tests, then :edge            (for testing the newest version)
+#   - push to next      -> tests, then :edge            (work in progress, to try before a release)
 #   - tag v1.2.3        -> tests, then :1.2.3 and :latest   (what learners get)
 #   - pull request      -> tests only
 #   - manual run        -> tests, then :edge
 #
 # If a test fails, nothing is published.
+#
+# main holds released versions only, because the install command reads scripts/install.* from it:
+# to release, push the tag, wait until the image is published, then push main to that tag.
 # Two architectures: amd64 (most PCs) and arm64 (Apple silicon Macs, ARM Linux).
 name: netincidentlab image
 
 on:
   push:
-    branches: [main]
+    branches: [next]
     tags: ["v*"]
     paths-ignore: ["docs/**", "**.md"]
   pull_request:

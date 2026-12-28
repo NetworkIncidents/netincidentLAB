@@ -18,7 +18,7 @@ WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 
 
 def _version() -> str:
-    """The image's version: "0.1.0" (a release), "edge-abc1234" (built from main), "dev" (built locally)."""
+    """The image's version: "0.1.0" (a release), "edge-abc1234" (built from next), "dev" (built locally)."""
     try:
         return (Path(__file__).resolve().parent.parent / "VERSION").read_text().strip() or "dev"
     except OSError:
