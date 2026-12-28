@@ -90,7 +90,9 @@ didnt()  { grep -q -- "$1" "$CALLS" && bad="$bad
          ran: $1"; }
 exits()  { [ "$code" = "$1" ] || bad="$bad
          exit code $code, not $1"; }
-done_()  { if [ -n "$bad" ]; then failures=$((failures + 1)); echo "  FAIL $name$bad"; echo "$out"; else echo "  ok   $name"; fi; }
+done_()  { if [ -n "$bad" ]; then failures=$((failures + 1)); echo "  FAIL $name$bad"; echo "$out"
+             [ -z "${GITHUB_ACTIONS:-}" ] || echo "::error::install.sh: $name $(echo "$bad" | tr -s "\n " "  ")"   # shown on the run's page
+           else echo "  ok   $name"; fi; }
 
 reset; run "everything ready: installs"
 has "Docker is running"; has "Network Incidents Lab is running"; hasnt "[x]"; hasnt "Docker has only"; ran "docker run -d --name netincidentlab"; exits 0; done_

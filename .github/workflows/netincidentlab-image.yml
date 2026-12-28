@@ -89,7 +89,7 @@ jobs:
         shell: powershell
         run: ./tests/test_install.ps1
       - name: install.ps1 (PowerShell 7)
-        if: runner.os == 'Windows'
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
         shell: pwsh
         run: ./tests/test_install.ps1
 

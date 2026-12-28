@@ -28,7 +28,7 @@ function Invoke-Installer([hashtable]$pc) {
     $save = @{ ProgramFiles = $env:ProgramFiles; LOCALAPPDATA = $env:LOCALAPPDATA; Path = $env:Path }
     $env:ProgramFiles = New-Pc -Wsl:$d.wsl -Desktop:$d.desktop
     $env:LOCALAPPDATA = $env:ProgramFiles
-    $env:Path = "$env:SystemRoot\System32"
+    $env:Path = "$env:ProgramFiles\nothing"   # not System32: GitHub's Windows machines have a real docker.exe there
     $env:NETINCIDENTLAB_NO_BROWSER = "1"
     foreach ($k in $d.env.Keys) { Set-Item "env:$k" $d.env[$k] }
 
@@ -65,7 +65,7 @@ function Invoke-Installer([hashtable]$pc) {
             }
         }
     }
-    try { $out = (Invoke-Expression $script 6>&1 2>&1 | Out-String) }
+    try { $out = (Invoke-Expression $script 6>&1 2>&1 | Out-String -Width 4096) }
     finally {
         Remove-Item -Recurse -Force $env:ProgramFiles
         foreach ($k in $save.Keys) { Set-Item "env:$k" $save[$k] }
@@ -73,6 +73,9 @@ function Invoke-Installer([hashtable]$pc) {
     }
     return $out
 }
+
+# On GitHub, also list a failure on the run's page, where it can be read without signing in
+function Show-OnGitHub($text) { if ($env:GITHUB_ACTIONS) { Write-Host "::error::install.ps1, PowerShell $($PSVersionTable.PSVersion): $text" } }
 
 function Check($name, [hashtable]$pc, [string[]]$want, [string[]]$not = @(), [string]$called = "") {
     $out = Invoke-Installer $pc
@@ -83,13 +86,14 @@ function Check($name, [hashtable]$pc, [string[]]$want, [string[]]$not = @(), [st
     if ($bad) {
         $script:failures++
         Write-Host "  FAIL $name"; $bad | ForEach-Object { Write-Host "         $_" }; Write-Host $out
+        Show-OnGitHub "$name ($($bad -join '; '))"
     } else { Write-Host "  ok   $name" }
 }
 # order: the first text must come before the second
 function CheckOrder($name, [hashtable]$pc, $first, $second) {
     $out = (Invoke-Installer $pc) -replace "\s+", " "
     $a = $out.IndexOf($first); $b = $out.IndexOf($second)
-    if ($a -lt 0 -or $b -lt $a) { $script:failures++; Write-Host "  FAIL $name"; Write-Host $out } else { Write-Host "  ok   $name" }
+    if ($a -lt 0 -or $b -lt $a) { $script:failures++; Write-Host "  FAIL $name"; Write-Host $out; Show-OnGitHub "$name (wrong order)" } else { Write-Host "  ok   $name" }
 }
 
 $fresh = @{ wsl = $false; desktop = $false; docker = ""; features = @(); hypervisor = $false }
@@ -112,7 +116,7 @@ Check "docker run fails" @{ run = 1 } @("[x] Docker couldn't start", "port is al
 Check "port taken" @{ busy = $true } @("Port 8080 is already in use", "NETINCIDENTLAB_PORT")
 Check "update keeps the port it had" @{ existing = "abc"; port = "127.0.0.1:8081" } @("updating it", "http://localhost:8081") @() "-p 127.0.0.1:8081:8080"
 Check "check only: changes nothing" @{ env = @{ NETINCIDENTLAB_CHECK = "1" } } @("Nothing was changed. This PC is ready.") @("Downloading", "Replacing")
-if ($Calls | Where-Object { $_ -match "docker (run|rm|pull)" }) { $failures++; Write-Host "  FAIL check only ran: $Calls" }
+if ($Calls | Where-Object { $_ -match "docker (run|rm|pull)" }) { $failures++; Write-Host "  FAIL check only ran: $Calls"; Show-OnGitHub "check only ran: $Calls" }
 
 if ($failures) { Write-Host "`n$failures FAILED"; exit 1 }
 Write-Host "`nall ok"
