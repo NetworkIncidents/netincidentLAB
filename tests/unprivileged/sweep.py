@@ -131,6 +131,9 @@ def deploy() -> None:
     DEST.parent.mkdir(parents=True, exist_ok=True)
     shutil.copytree(SRC, DEST)
     print(f"deploying {LAB} from {DEST} …", flush=True)
+    import asyncio
+    from app.clab import ensure_network
+    asyncio.run(ensure_network())  # Docker before 29, like the app's own deploy
     rc, out = sh("containerlab", "deploy", "-t", str(TOPO), "--reconfigure", timeout=600)
     if rc != 0:
         print(out)
