@@ -183,15 +183,25 @@ def t_l2() -> None:
     rc, out = ex("s4", 'switch -c "configure terminal"')
     check("dumb switch refuses configure terminal", "dumb" in out.lower() or "unmanaged" in out.lower(), out)
 
-    # failover: cut whichever s1 loop port is forwarding toward h2 and time the recovery
-    port = "eth2"
+    # failover: cut whichever s1 loop port is forwarding toward h2 and time the recovery.
+    # A device s2 heard from once and never again must be forgotten soon after (`start`):
+    # Linux alone can keep sending frames the old way for up to 5 minutes.
+    port, silent = "eth2", "02:00:00:00:00:99"
+    ex("s2", f"bridge fdb add {silent} dev eth1 master dynamic vlan 10")
+    known = lambda: silent in ex("s2", "bridge fdb show br br0")[1]  # noqa: E731
+    had = known()
     ex("s1", f"ip link set {port} down")
     t0 = time.time()
     ok, secs = wait(lambda: pings("h1", "10.10.0.2"), 60)
     check(f"STP failover: s1 {port} down, h1 → h2 again after {secs}s", ok)
+    gone, secs = wait(lambda: not known(), 20)
+    check(f"after the failover, switches forget old paths ({secs}s later)", had and gone)
     ex("s1", f"ip link set {port} up")
     ok, secs = wait(lambda: pings("h1", "10.10.0.2"), 60)
     check(f"link back up, h1 → h2 after {secs}s", ok)
+    now = lambda: ex("s2", "cat /sys/class/net/br0/bridge/topology_change /sys/class/net/br0/bridge/ageing_time")[1].split()  # noqa: E731
+    wait(lambda: now()[:1] == ["0"], 60)
+    check("once the topology is stable, switches remember devices for 5 min again", now() == ["0", "30000"], str(now()))
 
 
 def t_l3() -> None:

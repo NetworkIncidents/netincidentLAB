@@ -19,6 +19,27 @@
 # comes from the topology's `sysctls` and these lines quietly do nothing.
 # They still turn it on in a privileged container (containerlab's default).
 mkdir -p /run/netincidentlab
+
+# A switch, after a link fails: spanning tree opens the new path in seconds, but traffic
+# only takes it once the switches forget where they last saw each device. Linux knows
+# that (while the topology changes, it forgets after 4 s instead of 5 min), but it only
+# looks when its cleanup timer fires, which can be minutes away. Setting the ageing time,
+# to what it already is, makes the timer fire now.
+forget_old_paths() {
+  b=/sys/class/net/br0/bridge
+  age=30000
+  while sleep 1; do
+    read -r changing 2>/dev/null <$b/topology_change || continue
+    read -r now <$b/ageing_time
+    # during a change Linux shows twice the forward delay here, not the switch's setting
+    read -r delay <$b/forward_delay
+    if [ "$changing" = 0 ] || [ "$now" != $((delay * 2)) ]; then age=$now; fi
+    if [ "$changing" = 1 ]; then ip link set br0 type bridge ageing_time "$age"; fi
+  done
+}
+case "$NETINCIDENTLAB_ROLE" in
+  switch|l3switch) forget_old_paths </dev/null >/dev/null 2>&1 & ;;
+esac
 if [ "$NETINCIDENTLAB_ROLE" = "switch" ]; then
   exec tail -f /dev/null
 fi

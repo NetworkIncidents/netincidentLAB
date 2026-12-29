@@ -16,6 +16,8 @@ What changed in each version of Network Incidents Lab. To update, run the
 - **More room:** the side panel runs the full height of the window, with the consoles under the diagram.
 - Fixed: with Docker 28 or older, no lab would start.
 - Fixed: on a layer 3 switch, a deleted VLAN interface kept its old settings, and they came back when you created it again.
+- Fixed: when a link between switches failed or came back, traffic could stay stuck for up to 5 minutes, even though spanning tree
+  had found the new path. It now recovers in about 10 seconds.
 
 ## 0.1.0 (2026-12-15)
 
