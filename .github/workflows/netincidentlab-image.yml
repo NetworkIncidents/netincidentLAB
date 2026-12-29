@@ -6,7 +6,7 @@
 #   - pull request      -> tests only
 #   - manual run        -> tests, then :edge
 #
-# If a test fails, nothing is published.
+# If a test fails, nothing is published. (A Mac test that GitHub never ran doesn't count.)
 #
 # main holds released versions only, because the install command reads scripts/install.* from it:
 # to release, push the tag, wait until the image is published, then push main to that tag.
@@ -76,7 +76,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
@@ -93,9 +93,21 @@ jobs:
         shell: pwsh
         run: ./tests/test_install.ps1
 
+  # On its own: GitHub sometimes has no Mac free and gives up, which mustn't stop a build.
+  # A Mac test that runs and fails does.
+  installer-mac:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh tests/test_install.sh
+
   image:
-    needs: [test, installers]
-    if: github.event_name != 'pull_request'
+    needs: [test, installers, installer-mac]
+    if: >-
+      ${{ always() && github.event_name != 'pull_request'
+      && needs.test.result == 'success' && needs.installers.result == 'success'
+      && needs.installer-mac.result != 'failure' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
