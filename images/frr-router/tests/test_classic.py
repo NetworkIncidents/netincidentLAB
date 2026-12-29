@@ -157,20 +157,21 @@ if pid == 0:
 
 
 def read_until(pattern, timeout=8.0):
+    """Read until the output ends in `pattern` and has gone quiet. Not at the first match: the prompt
+    also shows up halfway, whenever the line being typed is redrawn."""
     out, end = "", time.time() + timeout
     while time.time() < end:
-        r, _, _ = select.select([fd], [], [], 0.2)
-        if r:
+        if select.select([fd], [], [], 0.3)[0]:
             try:
                 out += os.read(fd, 65536).decode(errors="replace")
             except OSError:
                 break
-            if re.search(pattern, re.sub(r"\x1b\[[0-9;]*m", "", out)):
-                break
+        elif re.search(pattern, re.sub(r"\x1b\[[0-9;]*m", "", out)):
+            break
     return re.sub(r"\x1b\[[0-9;]*m", "", out)
 
 
-def send(line, pattern=r"[#>]$", timeout=8.0):
+def send(line, pattern=r"\n[^\n]*[#>]$", timeout=8.0):
     os.write(fd, line.encode() + b"\r")
     return read_until(pattern, timeout)
 
@@ -182,7 +183,7 @@ check("conf t needs enable", "type enable first" in out, out)
 out = send("enable")
 check("enable gives #", out.rstrip().endswith("#"), out)
 os.write(fd, b"show ip o?")
-out = read_until(r"show ip o$")
+out = read_until(r"ospf[\s\S]*show ip o$")
 check("? answers at once and gives the line back", "ospf" in out and out.rstrip().endswith("show ip o"), out)
 os.write(fd, b"\x15")
 out = send("conf t")
@@ -199,7 +200,7 @@ out = send("show ip route")
 check("show in config mode: do tip", "do show ip route" in out, out)
 out = send("int gi0/0")
 os.write(fd, b"\x1a")
-out = read_until(r"#$")
+out = read_until(r"[\r\n]\w+#$")
 check("Ctrl-Z goes back to #", re.search(r"\w+#$", out.rstrip()) and "(config" not in out.splitlines()[-1], out)
 out = send("end")
 out = send("ping 10.0.12.2", r"Success rate[^\n]*\n[\s\S]*#$", 20)

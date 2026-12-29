@@ -80,20 +80,21 @@ if pid == 0:
 
 
 def read_until(pattern, timeout=6.0):
-    buf, end = "", time.time() + timeout
+    """Read until the output ends in `pattern` and has gone quiet. Not at the first match: the prompt
+    also shows up halfway, whenever the line being typed is redrawn."""
+    out, end = "", time.time() + timeout
     while time.time() < end:
-        r, _, _ = select.select([fd], [], [], 0.2)
-        if r:
+        if select.select([fd], [], [], 0.3)[0]:
             try:
-                buf += os.read(fd, 65536).decode(errors="replace")
+                out += os.read(fd, 65536).decode(errors="replace")
             except OSError:
                 break
-            if re.search(pattern, buf):
-                return buf
-    return buf
+        elif re.search(pattern, out):
+            break
+    return out
 
 
-def send(line, pattern=r"#$"):
+def send(line, pattern=r"\n[^\n]*#$"):
     os.write(fd, line.encode() + b"\r")
     return read_until(pattern)
 

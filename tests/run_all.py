@@ -86,8 +86,10 @@ def record(name: str, ok: bool, t0: float, detail: str = "") -> bool:
         tail = "\n".join(detail.strip().splitlines()[-60:])
         print(f"::group::{name}: output\n{tail}\n::endgroup::" if ON_GITHUB else
               "\n".join("      " + l for l in tail.splitlines()), flush=True)
-    if not ok and ON_GITHUB:
-        print(f"::error title=Test failed::{name}", flush=True)
+    if not ok and ON_GITHUB:  # listed on the run's page, where it can be read without signing in
+        lines = detail.strip().splitlines()
+        why = [l.strip() for l in lines if "FAIL " in l][:8] or lines[-3:]
+        print("::error title=Test failed::" + "%0A".join([name, *why]).replace("\r", ""), flush=True)
     return ok
 
 
