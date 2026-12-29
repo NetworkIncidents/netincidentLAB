@@ -28,6 +28,7 @@ import re
 import socket
 import subprocess
 import sys
+import time
 
 STATE = "/run/netincidentlab/switch.json"
 BR = "br0"
@@ -652,8 +653,11 @@ class Session:
         if v not in self.sw.s["svis"]:
             print(f"% Interface vlan{v} doesn't exist")
             return
-        vtysh("configure terminal", f"no interface {svi_name(v)}")
         run("ip", "link", "del", svi_name(v))
+        for _ in range(20):  # FRR forgets an interface, and its settings, only once it's gone from the kernel
+            if not frr_failed(vtysh("configure terminal", f"no interface {svi_name(v)}")):
+                break
+            time.sleep(0.1)
         self.sw.s["svis"].remove(v)
         self.sw.save()
 

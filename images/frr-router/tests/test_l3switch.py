@@ -78,20 +78,21 @@ if pid == 0:
 
 
 def read_until(pattern, timeout=6.0):
-    buf, end = "", time.time() + timeout
+    """Read until the output ends in `pattern` and has gone quiet. Not at the first match: the prompt
+    also shows up halfway, whenever the line being typed is redrawn."""
+    out, end = "", time.time() + timeout
     while time.time() < end:
-        r, _, _ = select.select([fd], [], [], 0.2)
-        if r:
+        if select.select([fd], [], [], 0.3)[0]:
             try:
-                buf += os.read(fd, 65536).decode(errors="replace")
+                out += os.read(fd, 65536).decode(errors="replace")
             except OSError:
                 break
-            if re.search(pattern, buf):
-                return buf
-    return buf
+        elif re.search(pattern, out):
+            break
+    return out
 
 
-def send(line, pattern=r"#$"):
+def send(line, pattern=r"\n[^\n]*#$"):
     os.write(fd, line.encode() + b"\r")
     return read_until(pattern)
 
@@ -115,6 +116,9 @@ print("putting things back")
 sw("conf t", "router ospf", "no network 10.99.99.0/24 area 0", "exit", "no interface vlan99", "no vlan 99", "end")
 rc, out = sw("show running-config")
 check("restored", "vlan99" not in out and "vlan 99" not in out and "10.99.99" not in out, out)
+rc, out = sw("conf t", "interface vlan 99", "end", "show running-config")
+check("a deleted SVI comes back empty", "interface vlan99\n!" in out and "10.99.99" not in out and "shutdown" not in out, out)
+sw("conf t", "no interface vlan99", "end")
 
 print("\nall good" if not failures else f"\n{failures} FAILED")
 sys.exit(1 if failures else 0)

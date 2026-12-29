@@ -15,6 +15,7 @@ What changed in each version of Network Incidents Lab. To update, run the
 - **Updates:** the app shows its version next to its name, and tells you when a newer one is out.
 - **More room:** the side panel runs the full height of the window, with the consoles under the diagram.
 - Fixed: with Docker 28 or older, no lab would start.
+- Fixed: on a layer 3 switch, a deleted VLAN interface kept its old settings, and they came back when you created it again.
 
 ## 0.1.0 (2026-12-15)
 
