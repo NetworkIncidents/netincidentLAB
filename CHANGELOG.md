@@ -5,7 +5,7 @@ What changed in each version of Network Incidents Lab. To update, run the
 
 ## Unreleased
 
-## 0.2.0 (2026-12-28)
+## 0.2.0 (2026-12-31)
 
 - **Setup checks:** the installer looks at your whole computer first, then lists what's missing (WSL, virtualisation,
   Docker…) and how to fix it, in order. Updating keeps the port you chose.
