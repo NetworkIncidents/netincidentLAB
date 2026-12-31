@@ -1,0 +1,53 @@
+# Creates the release page on GitHub from CHANGELOG.md, as the last step of a release.
+#
+#   - push to main  -> the page for the newest version in CHANGELOG.md, unless it has one
+#   - push to next  -> only checks the text; publishes nothing
+#
+# main is pushed once the version's image is published (see netincidentlab-image.yml), so by
+# then the download and the installer are both in place. The app reads the newest release page
+# to tell people about an update.
+name: release page
+
+on:
+  push:
+    branches: [main, next]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    if: github.ref == 'refs/heads/next'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tests/test_release_notes.py
+      - name: The newest version's text
+        shell: bash   # with pipefail
+        run: python3 .github/release_notes.py "$(python3 .github/release_notes.py)" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create the page
+        run: |
+          v=$(python3 .github/release_notes.py)
+          if gh release view "v$v" >/dev/null 2>&1; then
+            echo "::notice::v$v already has a release page"
+            exit 0
+          fi
+          python3 .github/release_notes.py "$v" > "$RUNNER_TEMP/notes.md"
+          if ! docker manifest inspect "ghcr.io/networkincidents/netincidentlab:$v" >/dev/null; then
+            echo "::error::The download for $v isn't published, so there's no release page yet. Push the tag v$v first, then run this again."
+            exit 1
+          fi
+          gh release create "v$v" --verify-tag --latest --title "Network Incidents Lab v$v" --notes-file "$RUNNER_TEMP/notes.md"

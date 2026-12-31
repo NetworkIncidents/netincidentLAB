@@ -9,7 +9,8 @@
 # If a test fails, nothing is published. (A Mac test that GitHub never ran doesn't count.)
 #
 # main holds released versions only, because the install command reads scripts/install.* from it:
-# to release, push the tag, wait until the image is published, then push main to that tag.
+# to release, push the tag, wait until the image is published, then push main to that tag
+# (that also creates the release page: release-page.yml).
 # Two architectures: amd64 (most PCs) and arm64 (Apple silicon Macs, ARM Linux).
 name: netincidentlab image
 
