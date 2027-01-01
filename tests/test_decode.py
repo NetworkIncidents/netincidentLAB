@@ -4,13 +4,15 @@ ospf-triangle labs, and a VPN between two firewalls. Needs only Python, no lab:
 
   docker exec netincidentlab python3 tests/test_decode.py
 """
+import asyncio
 import os
 import random
 import sys
+import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from app import decode  # noqa: E402
-from app.capture import HEX_RE, demo_frame, parse_line  # noqa: E402
+from app.capture import HEX_RE, HOLD, LabCapture, demo_frame, parse_line  # noqa: E402
 
 FRAMES = {
     "stp": "0180c2000000aac1abcc301d002642420300000000008000aac1ab42363a000000008000aac1ab42363a80010000140002000400",
@@ -149,6 +151,25 @@ check("hex line pattern", HEX_RE.match("\t0x0010:  0300 0000 0000 8000 aac1 ab42
 p = parse_line("1796359416.785201 aa:c1:ab:90:4c:5e > ff:ff:ff:ff:ff:ff, ethertype ARP (0x0806), length 42: "
                "Request who-has 10.1.1.1 tell 10.1.1.10, length 28")
 check("parse_line keeps the destination MAC", p and p["dst"] == "ff:ff:ff:ff:ff:ff", p)
+
+
+async def in_order():
+    """Each cable has its own tcpdump, so packets reach us jumbled; viewers get them as they happened."""
+    cap, q, now = LabCapture({"nodes": [], "links": []}), asyncio.Queue(), time.time()
+    cap.subscribers.add(q)
+    for ms in (3, 1, 2, 0):
+        cap.hold({"ts": now + ms / 1000})
+    await asyncio.sleep(0.01)
+    early = q.qsize()
+    cap.hold({"ts": now + 3600})  # from before the clock was set back: must not wait an hour
+    cap.hold({"ts": now - 60, "hex": (late := [])})  # very late, and its bytes come after it
+    late.append("0a0b")
+    await asyncio.sleep(HOLD + 0.1)
+    out = [q.get_nowait() for _ in range(q.qsize())]
+    return early, [round((e["ts"] - now) * 1000) for e in out], out[0]
+early, order, first = asyncio.run(in_order())
+check("packets leave in the order they happened", (early, order) == (0, [-60_000, 0, 1, 2, 3, 3_600_000]), (early, order))
+check("a packet that came late still has its bytes", first.get("raw") == "Cgs=" and "hex" not in first, first)
 
 print(f"\n{'all ok' if not failures else f'{failures} FAILED'}")
 sys.exit(1 if failures else 0)

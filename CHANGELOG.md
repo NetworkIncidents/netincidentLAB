@@ -5,6 +5,10 @@ What changed in each version of Network Incidents Lab. To update, run the
 
 ## Unreleased
 
+- Fixed: on a cable between two switches, the packet view could show a packet going the wrong way.
+- Fixed: packets on different cables could be listed in the wrong order, like a ping reaching the server before the PC sent
+  it. They now come in the order they happened, so Step follows a packet from cable to cable.
+
 ## 0.2.0 (2026-12-31)
 
 - **Setup checks:** the installer looks at your whole computer first, then lists what's missing (WSL, virtualisation,

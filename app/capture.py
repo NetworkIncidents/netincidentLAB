@@ -3,7 +3,13 @@
 For each link we run tcpdump on endpoint A's interface *inside that node's
 network namespace* (nsenter -n), using our own tcpdump binary — so node images
 don't need tcpdump installed. Direction is worked out by comparing the frame's
-source MAC to endpoint A's interface MAC.
+source MAC to the MACs of the cable's two ends. Between two switches that says
+nothing (they pass on frames with the sender's MAC, and use one MAC of their own on
+all their ports), so there the kernel tells: one tcpdump for what leaves A, one for
+what reaches it.
+
+Every event waits HOLD seconds and then leaves in the order of its timestamps, so a
+packet crossing three cables shows up on them in the order it crossed them.
 
 Event: {"link": 0, "from": "r1", "to": "r2", "proto": "ICMP",
         "summary": "10.1.1.10 > 10.3.3.10: ICMP echo request ...", "ts": 1700000000.12,
@@ -16,6 +22,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import heapq
 import os
 import random
 import re
@@ -25,6 +32,7 @@ from .clab import DEMO, container_pid, run
 
 MAX_EVENTS_PER_SEC = int(os.environ.get("OPT_MAX_PPS", "150"))
 SNAPLEN = 384  # enough for every header we decode; long payloads are cut
+HOLD = 0.25    # seconds; packets reach us later than they happened, but hardly ever this late
 HEX_RE = re.compile(r"^\s+0x[0-9a-f]{4}:\s+((?:[0-9a-f]{2,4} ?)+)")
 
 LINE_RE = re.compile(
@@ -124,6 +132,30 @@ class LabCapture:
         self._window = int(time.time())
         self._count = 0
         self.dropped = 0
+        self._held: list[tuple[float, int, float, dict]] = []  # a heap: (ts, arrival number, when to let go, event)
+        self._arrivals = 0
+
+    def hold(self, ev: dict) -> None:
+        """Publish it in a moment, after everything that happened before it.
+
+        `hex` in the event is the list of its hex lines, still growing while it waits."""
+        loop = asyncio.get_running_loop()
+        # never longer than HOLD, even if the clock was set back, and a late one still gets its hex lines
+        wait = min(HOLD, max(0.05, ev["ts"] + HOLD - time.time()))
+        self._arrivals += 1
+        heapq.heappush(self._held, (ev["ts"], self._arrivals, loop.time() + wait, ev))
+        loop.call_later(wait, self._release)
+
+    def _release(self) -> None:
+        now = asyncio.get_running_loop().time() + 0.001
+        while self._held and self._held[0][2] <= now:
+            ev = heapq.heappop(self._held)[3]
+            try:
+                if hexbuf := ev.pop("hex", None):
+                    ev["raw"] = base64.b64encode(bytes.fromhex("".join(hexbuf))).decode()
+            except ValueError:
+                pass
+            self.publish(ev)
 
     def publish(self, ev: dict) -> None:
         now = int(time.time())
@@ -144,6 +176,7 @@ class LabCapture:
             return []
         warnings = []
         containers = {n["id"]: n["container"] for n in self.lab["nodes"]}
+        switches = {n["id"] for n in self.lab["nodes"] if n.get("role") == "switch"}
 
         async def iface_mac(pid, iface) -> str | None:
             rc, out = await run("nsenter", "-t", str(pid), "-n", "ip", "-o", "link", "show", iface)
@@ -162,22 +195,29 @@ class LabCapture:
                 continue
             pid_b = await container_pid(containers[b["node"]])
             mac_b = await iface_mac(pid_b, b["iface"]) if pid_b else None
-            proc = await asyncio.create_subprocess_exec(
-                "nsenter", "-t", str(pid), "-n",
-                "tcpdump", "-i", a["iface"], "-l", "-nn", "-e", "-tt", "-U", "-xx", "-s", str(SNAPLEN),
-                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
-            )
-            self.procs.append(proc)
-            self.tasks.append(asyncio.create_task(self._reader(proc, link, mac_a, mac_b)))
+            for way in ("out", "in") if {a["node"], b["node"]} <= switches else (None,):
+                proc = await asyncio.create_subprocess_exec(
+                    "nsenter", "-t", str(pid), "-n",
+                    "tcpdump", "-i", a["iface"], *(("-Q", way) if way else ()), "--immediate-mode",
+                    "-l", "-nn", "-e", "-tt", "-U", "-xx", "-s", str(SNAPLEN),
+                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+                )
+                self.procs.append(proc)
+                self.tasks.append(asyncio.create_task(self._reader(proc, link, mac_a, mac_b, way)))
         return warnings
 
-    async def _reader(self, proc, link: dict, mac_a: str, mac_b: str | None) -> None:
+    async def _reader(self, proc, link: dict, mac_a: str, mac_b: str | None, way: str | None = None) -> None:
+        """Read one tcpdump. `way`: it only sees frames going "out" of or "in" to the cable's A end."""
         a, b = link["a"]["node"], link["b"]["node"]
         roles = {n["id"]: n.get("role") for n in self.lab["nodes"]}
         assert proc.stdout
 
         def direction(src: str, dst: str):
             """(from, to, src MAC is the sender's own, dst MAC is the receiver's own)."""
+            if way == "out":
+                return a, b, src == mac_a, dst == mac_b
+            if way == "in":
+                return b, a, src == mac_b, dst == mac_a
             if src == mac_a:
                 return a, b, True, dst == mac_b
             if src == mac_b:
@@ -187,18 +227,19 @@ class LabCapture:
             if roles.get(a) == "switch" and roles.get(b) != "switch":
                 return a, b, False, dst == mac_b
             return b, a, False, dst == mac_a
-        pending: dict | None = None
-        hexbuf: list[str] = []
 
-        def flush():
-            nonlocal pending
-            p, pending = pending, None
-            if not p:
-                hexbuf.clear()
-                return
+        hexbuf: list[str] = []
+        while raw := await proc.stdout.readline():
+            line = raw.decode(errors="replace")
+            if h := HEX_RE.match(line):  # more of the packet whose line came last
+                hexbuf.append(h.group(1).replace(" ", ""))
+                continue
+            hexbuf = []
+            if not (p := parse_line(line)):
+                continue
             frm, to, src_own, dst_own = direction(p["src"], p["dst"])
             ev = {"link": link["id"], "from": frm, "to": to,
-                  "proto": p["proto"], "summary": p["summary"], "ts": p["ts"]}
+                  "proto": p["proto"], "summary": p["summary"], "ts": p["ts"], "hex": hexbuf}
             if "vlan" in p:
                 ev["vlan"] = p["vlan"]
             # whose MACs these are, for the packet details' labels
@@ -206,32 +247,7 @@ class LabCapture:
                 ev["src_own"] = True
             if dst_own:
                 ev["dst_own"] = True
-            if hexbuf:
-                try:
-                    ev["raw"] = base64.b64encode(bytes.fromhex("".join(hexbuf))).decode()
-                except ValueError:
-                    pass
-                hexbuf.clear()
-            self.publish(ev)
-
-        while True:
-            try:
-                # a packet is complete when the next one starts, or when its hex stops coming
-                raw = await asyncio.wait_for(proc.stdout.readline(), 0.05 if pending else None)
-            except asyncio.TimeoutError:
-                flush()
-                continue
-            if not raw:
-                flush()
-                return
-            line = raw.decode(errors="replace")
-            h = HEX_RE.match(line)
-            if h:
-                if pending:
-                    hexbuf.append(h.group(1).replace(" ", ""))
-                continue
-            flush()
-            pending = parse_line(line)
+            self.hold(ev)
 
     async def _demo(self) -> None:
         """Synthetic traffic so the UI can be built/tested without containerlab."""

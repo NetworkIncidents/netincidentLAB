@@ -186,7 +186,75 @@ DRAWING = {
 }
 
 
+# Three switches in a ring. On the way from h1 to h2 one cable is drawn against the traffic and one along with it
+RING = {
+    "title": "Automated test lab ring", "routing": "addresses",
+    "nodes": [{"id": s, "role": "switch", "x": x, "y": y} for s, x, y in (("s1", 400, 100), ("s2", 200, 300), ("s3", 600, 300))]
+             + [{"id": h, "role": "host", "x": x, "y": 450} for h, x in (("h1", 100), ("h2", 700))],
+    "links": [{"a": a, "b": b} for a, b in (("s1", "s2"), ("s1", "s3"), ("s2", "s3"), ("h1", "s2"), ("h2", "s3"))],
+}
+
+
+def watch(lab: str, name: str, cmd: str) -> list[dict]:
+    """What a browser with the capture on gets to see while `cmd` runs on a device."""
+    import asyncio
+
+    import websockets
+    events = []
+
+    async def run() -> None:
+        async with websockets.connect(f"{BASE.replace('http', 'ws', 1)}/ws/capture/{lab}") as ws:
+            async def read():
+                async for m in ws:
+                    events.append(json.loads(m))
+            reader = asyncio.create_task(read())
+            await asyncio.sleep(3)  # until every tcpdump listens
+            await asyncio.to_thread(on, lab, name, cmd)
+            await asyncio.sleep(2)
+            reader.cancel()
+    asyncio.run(run())
+    return events
+
+
+def ring() -> None:
+    """The live capture between switches, where a frame's addresses don't say which way it goes."""
+    t0 = time.time()
+    lab = api("POST", "/api/builder/labs", RING)["id"]
+    try:
+        job(lab, "deploy")
+        info = api("GET", f"/api/labs/{lab}")
+        port = {(l[x]["node"], l[y]["node"]): l[x]["iface"] for l in info["links"] for x, y in (("a", "b"), ("b", "a"))}
+        h2 = next(a.split("/")[0] for n in info["nodes"] if n["id"] == "h2" for l in n["addrs"].values() for a in l)
+        on(lab, "s1", 'switch -c "configure terminal" -c "spanning-tree priority 4096"')
+
+        def settled() -> bool:  # s1 is the root, so the spare cable is the one between s2 and s3
+            up = {s: {p["ifname"]: p.get("state") == "forwarding" for p in json.loads(on(lab, s, "bridge -j link show")[1])}
+                  for s in ("s1", "s2", "s3")}
+            return (all(up[a][port[a, b]] for a, b in (("s1", "s2"), ("s2", "s1"), ("s1", "s3"), ("s3", "s1")))
+                    and up["s2"][port["s2", "s3"]] != up["s3"][port["s3", "s2"]]
+                    and on(lab, "h1", f"ping -c1 -W1 {h2}")[0] == 0)
+        if not wait(settled, 60, 1):
+            record("live capture between switches", False, t0, "spanning tree didn't settle on s1 as the root")
+            return
+        seen = watch(lab, "h1", f"ip neigh flush all; ping -c 20 -i 0.1 {h2}")
+        there = [("h1", "s2"), ("s2", "s1"), ("s1", "s3"), ("s3", "h2")]
+        back = [(b, a) for a, b in reversed(there)]
+        fails = []
+        for n in range(1, 21):  # each ping, on every cable, the right way and in the order it travelled
+            went = [(e["from"], e["to"]) for e in seen if e.get("proto") == "ICMP" and f"seq {n}," in e["summary"]]
+            if went != there + back:
+                fails.append(f"ping {n} was shown as {' '.join(f'{a}>{b}' for a, b in went)}")
+        asked = [(e["from"], e["to"]) for e in seen if e.get("proto") == "ARP" and f"who-has {h2} " in e["summary"]]
+        if [x for x in asked if x in there] != there or sum(x in asked for x in (("s2", "s3"), ("s3", "s2"))) != 1 or len(asked) != 5:
+            fails.append(f"the broadcast asking for h2 was shown as {' '.join(f'{a}>{b}' for a, b in asked)}")
+        record("live capture between switches: every packet the right way, in the right order", not fails, t0, "\n".join(fails))
+    finally:
+        job(lab, "destroy")
+        api("DELETE", f"/api/builder/labs/{lab}")
+
+
 def builder() -> None:
+    ring()
     t0 = time.time()
     lab = api("POST", "/api/builder/labs", DRAWING)["id"]
     try:
